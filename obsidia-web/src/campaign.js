@@ -1,6 +1,12 @@
 import { center, isPiece, position, targets } from './board'
 import { wardens } from './story'
-import levels from './levels.json'
+import original from './levels.json'
+import { belfry, threshold, heart, silence, tuned, bells } from './chimes'
+const levels = [...original, belfry]
+levels[5] = {
+  ...original[5],
+  portals: { ...original[5].portals, 7: threshold },
+}
 export { levels }
 export const spells = ['Obsidian', 'Fire', 'Air'],
   colors = ['#ba8bff', '#ff6932', '#48e8ff']
@@ -35,7 +41,7 @@ export const distance = (s, [x, y, z]) => Math.hypot(s.x - x, s.y - y, s.z - z)
 export const ready = (s) =>
   (s.companion &&
     s.pads.every(Boolean) &&
-    ![3, 6].includes(s.isle) &&
+    ![3, 6, 7].includes(s.isle) &&
     (s.isle !== 4 || (s.scroll && s.lit.every(Boolean))) &&
     (s.isle !== 5 || s.stairs)) ||
   s.purified
@@ -46,6 +52,9 @@ export function arrive(i, prior) {
   const history = prior?.history || {}
   if (prior)
     history[prior.isle] = {
+      bells: prior.bells,
+      pulls: prior.pulls,
+      ending: prior.ending,
       pads: prior.pads,
       foes: prior.foes,
       items: prior.items,
@@ -63,6 +72,8 @@ export function arrive(i, prior) {
     yaw: i === 1 && !prior ? -2.26 : Math.atan2(-x, -z),
     pitch: i === 1 && !prior ? -0.085 : 0.035,
     history,
+    victories: prior?.victories ?? [],
+    locks: prior?.locks ?? {},
     hp: prior?.hp ?? 100,
     mana: prior?.mana ?? 6,
     ammo: prior?.ammo ?? 6,
@@ -84,11 +95,26 @@ export function arrive(i, prior) {
         max = boss ? (i === 3 ? 350 : 540) : 60
       return { name, boss, x, y, z, max, hp: max, wait: 2 }
     }),
+    ...(i === 7
+      ? { bells: bells.map(() => false), pulls: 0, foes: [silence()] }
+      : {}),
     ...history[i],
   }
 }
 export function objective(s) {
   const l = levels[s.isle - 1]
+  if (s.isle === 7) {
+    if (s.ending) return ['Return to Isle 6', belfry.portals[6]]
+    if (!tuned(s))
+      return [
+        'Light all six bells · ' + s.bells.filter(Boolean).length + '/6',
+        null,
+      ]
+    const e = s.foes[0]
+    return e.hp > 0
+      ? ['Face the Pendulum', [e.x, e.y, e.z]]
+      : ['Answer the two knocks', heart]
+  }
   if (!s.companion) return ['Find Agathe', agathe]
   if (s.isle === 4 && !s.scroll && s.items.some((a) => a[0] === 'Scroll'))
     return ['Read the scroll', l.items.find((a) => a[0] === 'Scroll').slice(1)]
@@ -142,6 +168,6 @@ export function objective(s) {
       l.props.find((a) => /^(fire|air)_hub/.test(a.name)).p,
     ]
   }
-  if (s.isle === 6) return ['The isles are free', null]
+  if (s.isle === 6) return ['Follow the seventh chime', threshold]
   return ['Portal to Isle ' + (s.isle + 1), l.portals[s.isle + 1]]
 }

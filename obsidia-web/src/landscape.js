@@ -12,7 +12,9 @@ for (const texture of [moss, limestone, gravel, slate]) {
   texture.anisotropy = 4
   texture.wrapS = texture.wrapT = T.MirroredRepeatWrapping
 }
-const palette = [0xa59548, 0xb9974a, 0xac542d, 0x679575, 0x8c9248, 0x8c7088]
+const palette = [
+  0xa59548, 0xb9974a, 0xac542d, 0x679575, 0x8c9248, 0x8c7088, 0xbda361,
+]
 const groundTint = { value: new T.Color() }
 
 // Use the original painted grass distribution to keep the paths clear.
@@ -277,9 +279,23 @@ function undergrowth(island, isle, painted) {
   return result
 }
 export async function landscape(root, island, i) {
-  const painted = new Int16Array(
-    await (await fetch('/grass' + i + '.bin')).arrayBuffer(),
-  )
+  const rim = []
+  if (i === 7) {
+    for (let n = 0; n < 4900; n++) {
+      const a = n * 2.39996,
+        r = 15.9 + (4.9 * ((n * 137) % 503)) / 503
+      if (Math.cos(a) > 0.94) continue
+      rim.push(
+        Math.round(100 * r * Math.sin(a)),
+        5400,
+        Math.round(100 * r * Math.cos(a)),
+      )
+    }
+  }
+  const painted =
+    i === 7
+      ? new Int16Array(rim)
+      : new Int16Array(await (await fetch('/grass' + i + '.bin')).arrayBuffer())
   let anchors = undergrowth(island, i, painted)
   // Thin the painted grass at the head of the path, including the camera side.
   if (i === 1) {

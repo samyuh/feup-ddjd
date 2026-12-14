@@ -1,3 +1,5 @@
+import { trials, machine, trialState } from './trials'
+import { bells, heart, ring, tuned, hint } from './chimes'
 import {
   boardState,
   stepBoard,
@@ -161,6 +163,7 @@ function home() {
 function modal(id, label, title, content, returnTo = '') {
   document.body.style.cursor = ''
   document.exitPointerLock?.()
+  closeViewer()
   dialog = id
   back = returnTo
   keys.clear()
@@ -185,6 +188,7 @@ function modal(id, label, title, content, returnTo = '') {
   icons()
 }
 function hide() {
+  closeViewer()
   dialog = ''
   $('#overlay').hidden = true
   keys.clear()
@@ -200,7 +204,7 @@ function toast(text) {
   toastTimer = setTimeout(() => ($('#toast').textContent = ''), 2400)
 }
 function save() {
-  if (p?.ritual || s.hp <= 0) return
+  if (s.trial || p?.ritual || s.hp <= 0) return
   if (p.board?.slide || p.ride || p.air) {
     p.pendingSave = true
     return
@@ -289,6 +293,55 @@ function act(a) {
   if (dialog === 'loading') return
   audio()
   play()
+  if (a === 'artifacts') return browse(world.collection(s).length - 1)
+  if (a === 'archive' || (a === 'back' && dialog === 'lockbox'))
+    return browse(entry)
+  if (a === 'back' && dialog === 'archive') return journal()
+  if (a === 'prev' || a === 'next')
+    return browse(entry + (a === 'prev' ? -1 : 1))
+  if (a === 'turn') return viewer.turn()
+  if (a === 'lock' || a === 'resetLock') {
+    const key = world.collection(s)[entry][0]
+    puzzle = machine(key)
+    if (a === 'lock') for (const move of s.locks[key] || []) puzzle.press(move)
+    return puzzleView()
+  }
+  if (a.startsWith('tile')) {
+    puzzle.press(+a.slice(4))
+    return puzzleView()
+  }
+  if (a === 'undo') {
+    puzzle.undo()
+    return puzzleView()
+  }
+  if (a === 'duel' && puzzle.solved()) return launchTrial()
+  if (a === 'leaveTrial') return leaveTrial()
+  if (a === 'retryTrial' || (a === 'continue' && s?.trial))
+    return start(trialState(journey, s.trial))
+  if (a === 'ascend') return start(arrive(7, s))
+  if (a === 'keep' || a === 'send') {
+    s.ending = a
+    s.purified = true
+    s.memories.push(a)
+    s.hp = 100
+    save()
+    play('briNote4_1')
+    modal(
+      'win',
+      'Epilogue · Eleven years and a minute',
+      'The next morning',
+      '<p>At breakfast, Galena sets three places out of habit. Zephyr takes the third chair. Agathe steals his spoon.</p>' +
+        lines[a]
+          .map(
+            ([speaker, line]) =>
+              '<p><strong>' + speaker + '</strong> · ' + line + '</p>',
+          )
+          .join('') +
+        btn('back', 'Explore the isles', 'primary') +
+        btn('home', 'Save & return to title'),
+    )
+    return
+  }
   if (a === 'sound') {
     prefs.mute = !prefs.mute
     audio()
@@ -359,6 +412,15 @@ document.onclick = (e) => {
   if (action) act(action)
 }
 function pause() {
+  if (s.trial)
+    return modal(
+      'pause',
+      'Artifact trial',
+      trials[s.trial].name,
+      btn('back', 'Resume', 'primary') +
+        btn('retryTrial', 'Restart fight') +
+        btn('leaveTrial', 'Return to journey'),
+    )
   modal(
     'pause',
     'Isle ' + s.isle,
@@ -401,6 +463,7 @@ function guide() {
     ]
       .map(([k, v]) => '<div class="row">' + k + '<kbd>' + v + '</kbd></div>')
       .join('') +
+      '<h3>Artifacts</h3><p>Open Inventory and inspect the objects you recover. Turn them over for fragments and clues. The shift token, furnace seal and seventh step each hold a puzzle and a guardian. Esc lets you leave a trial with your journey intact.</p>' +
       '<h3>Galena’s minerals</h3><p>Each Isle 1 switch equips a new mineral. Press X to cycle through the colors and their passive bonuses. Press I to choose one. Agathe keeps her element when you switch minerals.</p>' +
       '<h3>Combat</h3><p>Stay outside marked circles and lanes. Press V when the warning turns gold to dodge and prime a counter. Watch for both hits of a paired attack. When you see Opening, strike for 10 extra damage. Chain three clicks to finish with a heavy strike and recover mana. Hold right click over a foe until the reticle closes, then left click to interrupt its attack. F prioritizes the locked target, then the nearest visible foe, then fires straight ahead. Aim anywhere with right click. R reloads six shards. A perfect dodge refills the magazine.</p><h3>Elemental powers</h3><p>C spends three mana. Stoneguard absorbs the next hit and primes a counter. Sunburst ignites nearby foes. Sky vault launches you upward, even in midair.</p><p>Charged shots and Air stagger foes. Wardens briefly resist further interrupts. Watch for the second impact below half health.</p>' +
       '<p>Follow the gold diamond to Agathe. Step on the switches to awaken the portal. Use the lifts and moving platforms to reach higher ground. Press E at a save hub to rest.</p>' +
@@ -408,12 +471,153 @@ function guide() {
     s ? 'pause' : '',
   )
 }
+let viewer,
+  entry = 0,
+  reverse = false,
+  puzzle,
+  journey
+function closeViewer() {
+  viewer?.dispose()
+  viewer = null
+  $('article').classList.remove('archive', 'lockbox')
+}
+function browse(index) {
+  const entries = world.collection(s)
+  entry = (index + entries.length) % entries.length
+  const [key, title, place, detail, front, backText] = entries[entry]
+  reverse = false
+  const trial = trials[key]
+  const won = s.victories?.includes(key)
+  modal(
+    'archive',
+    'Recovered artifacts · ' + (entry + 1) + ' / ' + entries.length,
+    title,
+    '<div class="exhibit"><section><div id="object"></div><small>Drag to rotate</small></section><section class="transcript"><h3>' +
+      place +
+      '</h3><p>' +
+      detail +
+      '</p><blockquote id="fragment">' +
+      front +
+      '</blockquote>' +
+      (won ? '<p class="secret">' + trial.reward + '</p>' : '') +
+      btn('turn', 'Examine reverse') +
+      (trial
+        ? btn(
+            'lock',
+            (won ? 'Replay' : 'Open') + ' trial · ' + trial.title,
+            'primary',
+          )
+        : '') +
+      '</section></div><div class="actions">' +
+      btn('prev', '← Previous') +
+      btn('journal', 'Inventory') +
+      btn('next', 'Next →') +
+      '</div>',
+  )
+  $('article').classList.add('archive')
+  viewer = world.inspect($('#object'), key, world.sky)
+  viewer.turn = () => {
+    reverse = !reverse
+    viewer.flip()
+    $('#fragment').textContent = reverse
+      ? backText + (trial ? ' ' + trial.clue : '')
+      : front
+    $('[data-act=turn]').textContent = reverse
+      ? 'Read front'
+      : 'Examine reverse'
+  }
+}
+function puzzleView() {
+  const [key] = world.collection(s)[entry],
+    trial = trials[key]
+  // Persist the lock alone without moving a checkpoint to a ledge or fight.
+  s.locks[key] = puzzle.path.slice()
+  const checkpoint = JSON.parse(localStorage.getItem(cache))
+  if (checkpoint) {
+    checkpoint.locks = s.locks
+    localStorage.setItem(cache, JSON.stringify(checkpoint))
+  }
+  const tiles = puzzle.cells
+    .map((v, i) => {
+      const label =
+        key === 'fire' ? '↑→↓←'[v] : key === 'bell' ? (v ? '◆' : '◇') : v || '·'
+      const legal = puzzle.legal(i)
+      const on = key === 'fire' ? v === 0 : key === 'bell' ? v : !v && legal
+      return (
+        '<button data-act="tile' +
+        i +
+        '" class="' +
+        (on ? 'lit' : '') +
+        '" ' +
+        (legal ? '' : 'disabled') +
+        '>' +
+        label +
+        '</button>'
+      )
+    })
+    .join('')
+  modal(
+    'lockbox',
+    'Artifact trial · ' + trial.name,
+    trial.title,
+    '<p>' +
+      trial.rule +
+      '</p><div class="tiles" style="--n:' +
+      trial.size +
+      '">' +
+      tiles +
+      '</div>' +
+      (puzzle.solved()
+        ? btn('duel', 'Challenge ' + trial.name, 'primary')
+        : '<small>' +
+          puzzle.path.length +
+          ' moves · ' +
+          (puzzle.cells.some((_, i) => puzzle.legal(i))
+            ? 'Solve to challenge the guardian'
+            : 'Dead end · undo a move') +
+          '</small>') +
+      '<div class="actions">' +
+      btn('undo', 'Undo') +
+      btn('resetLock', 'Reset') +
+      btn('archive', 'Artifact') +
+      '</div>',
+  )
+  $('article').classList.add('lockbox')
+}
+function launchTrial() {
+  if (
+    p.air ||
+    p.ride ||
+    p.board?.slide ||
+    s.foes.some((e) => e.hp > 0 && e.engaged)
+  ) {
+    $('.lockbox p').textContent =
+      'Return to solid ground outside combat to enter this trial.'
+    return
+  }
+  const [key] = world.collection(s)[entry]
+  journey = s
+  save()
+  start(trialState(journey, key))
+}
+function leaveTrial() {
+  const original = journey
+  journey = null
+  start(original)
+}
+
 function journal() {
+  if (s.trial) return pause()
   modal(
     'journal',
     'Isle ' + s.isle,
     'Inventory',
-    '<h3>' +
+    btn(
+      'artifacts',
+      'Inspect artifacts · ' + world.collection(s).length + ' / 8',
+      'primary',
+    ) +
+      '<h3>' +
       objective(s)[0] +
       '</h3><p>Healing mushrooms · ' +
       s.food +
@@ -484,11 +688,12 @@ async function start(state) {
     }
   }
   s.memories ??= []
+  s.locks ??= {}
   s.ammo ??= 6
   s.mineral ??= 0
   s.lit ??= [false, false]
   if (s.isle >= 4 && s.powers < 2) s.powers = 2
-  if (s.isle === 6) s.powers = 3
+  if (s.isle >= 6) s.powers = 3
   const board = s.isle === 5 ? boardState(levels[4], s) : null
   if (board) {
     s.stairs = progress(board) === 7
@@ -643,7 +848,7 @@ function updateBoard(dt) {
     p.vy = 0
     s.yaw = p.angle = Math.PI / 2
     s.pitch = -0.14
-    toast('Air awakened · Press 3, then C to vault')
+    toast('Air awakened · 3 then C to vault · I for the seventh step')
   }
   save()
 }
@@ -692,16 +897,25 @@ function finishRitual() {
     world.draw(s, 0, clock, p)
     modal(
       'win',
-      'Epilogue · The seventh chime',
-      'The next minute',
-      '<p>The foundry bell rings. On six islands, people finish the breath they began years ago. Galena folds the map along her father’s creases. On the back she draws a seventh step.</p><p>Agathe taps twice. Galena taps back.</p>' +
-        btn('back', 'Explore the isles', 'primary') +
+      'Isle 6 · The last breath',
+      'The seventh chime',
+      '<p>The furnace falls into the clouds. Six bells finish ringing. On the ferry a woman takes the next step, eleven years after she lifted her foot.</p><p>Then a seventh bell begins to ring. Agathe taps twice. The bell answers in their father’s voice.</p>' +
+        btn('ascend', 'Follow the sound · Isle 7', 'primary') +
+        btn('back', 'Stay on Isle 6') +
         btn('home', 'Return to title'),
     )
-  } else toast('Fire awakened · C to cast Sunburst')
+  } else toast('Fire awakened · C for Sunburst · I for the furnace seal')
 }
 
 function near() {
+  if (s.trial) return
+  if (s.isle === 7) {
+    if (!tuned(s)) {
+      const i = bells.findIndex((pos) => distance(s, pos) < 1.76)
+      if (i >= 0) return ['Ring bell ' + (i + 1), 'ring', i]
+    } else if (!s.ending && s.foes[0].fallen && distance(s, heart) < 3)
+      return ['Knock twice', 'answer']
+  }
   if (atTable() && !s.stairs) return ['Inspect the Seven Steps', 'board']
   const l = levels[s.isle - 1]
   if (!s.companion && distance(s, agathe) < 3.3)
@@ -731,6 +945,31 @@ function interact() {
   const [label, action, arg] = near() || []
   if (!label) return
   play('briNote4_1')
+  if (action === 'ring') {
+    ring(s, arg)
+    play('briNote4_1', 0.75 + arg * 0.14)
+    world.ripple({ x: bells[arg][0], y: 54, z: 7 }, '#ffbc52', 3)
+    if (tuned(s)) {
+      p.reload = 0
+      narrate(s, p, 'awake')
+      toast('Six voices · Checkpoint saved')
+    }
+    save()
+    return
+  }
+  if (action === 'answer') {
+    if (p.air) return
+    p.knock = 0.26
+    modal(
+      'win',
+      'The seventh chime',
+      'Two knocks',
+      '<p>Galena taps twice. A little brass tongue drops into her palm. The voice on it is faint.</p><p>“If you’re listening, spark, you got out. I was scared you’d wait for me on that step.”</p><p>She closes her hand. “I did, Dad. I’m going down now.”</p>' +
+        btn('keep', 'Keep the chime on your satchel', 'primary') +
+        btn('send', 'Hang it on the ferry'),
+    )
+    return
+  }
   if (action === 'board') tableMode(true)
   if (action === 'join') {
     narrate(s, p, 'join')
@@ -984,14 +1223,18 @@ function feedback(message) {
 function approach(e, d, dt) {
   const angle = Math.atan2(s.x - e.x, s.z - e.z)
   const side = e.round % 2 ? 1 : -1
-  const circling = e.boss && d < 6
+  const trial = trials[e.trial]
+  const circling = e.boss && d < (trial ? trial.orbit + 2 : 6)
   e.speed = (e.speed || 0) + (1 - (e.speed || 0)) * (1 - Math.exp(-dt * 9))
   const speed =
-    (e.boss ? (circling ? 2.45 : e.enraged ? 4.7 : 3.55) : 3.25) * dt * e.speed
+    (e.boss ? (circling ? 2.45 : e.enraged ? 4.7 : 3.55) : 3.25) *
+    dt *
+    e.speed *
+    (trial?.speed ?? 1)
   e.pace = 0.6 + 0.55 * e.speed
   // Keep the leg span clear of Galena while circling. Close for a melee
   // windup and give her room again before a ranged cast.
-  const orbit = e.round % 2 ? 5.15 : 4.05
+  const orbit = trial?.orbit ?? (e.round % 2 ? 5.15 : 4.05)
   const direction = circling
     ? side * (Math.PI / 2 + Math.max(-0.87, Math.min(0.87, (orbit - d) * 0.92)))
     : 0
@@ -1084,8 +1327,29 @@ function fight(dt) {
       e.death = Math.max(0, (e.death || 0) - dt)
       if (e.boss && !e.death && !e.fallen) {
         e.fallen = true
+        if (s.trial) {
+          journey.victories ??= []
+          if (!journey.victories.includes(s.trial))
+            journey.victories.push(s.trial)
+          localStorage.setItem(cache, JSON.stringify(journey))
+          const trial = trials[s.trial]
+          modal(
+            'win',
+            trial.name,
+            'A hidden inscription',
+            '<p>' +
+              trial.reward +
+              '</p>' +
+              btn('leaveTrial', 'Return to journey', 'primary') +
+              btn('retryTrial', 'Fight again'),
+          )
+          return
+        }
+        if (s.isle === 7) {
+          narrate(s, p, 'still')
+          toast('Find the brass tongue · E to answer')
+        } else toast('Approach the crystal · E to purify')
         save()
-        toast('Approach the crystal · E to purify')
       }
       continue
     }
@@ -1150,6 +1414,14 @@ function fight(dt) {
         play('galena_hitreact3')
         $('main').animate([{ boxShadow: 'inset 0 0 115px #aa1d1cc9' }, {}], 400)
         if (s.hp <= 0) {
+          if (s.trial)
+            return modal(
+              'death',
+              'Artifact trial',
+              trials[s.trial].name,
+              btn('retryTrial', 'Try again', 'primary') +
+                btn('leaveTrial', 'Return to journey'),
+            )
           modal(
             'death',
             'Obsidia',
@@ -1220,6 +1492,9 @@ window.onkeydown = (e) => {
       e.preventDefault()
       return
     }
+    if (dialog === 'archive' && ['ArrowLeft', 'ArrowRight', 'KeyI'].includes(k))
+      return act(k === 'KeyI' ? 'journal' : k === 'ArrowLeft' ? 'prev' : 'next')
+    if (dialog === 'lockbox' && k === 'KeyZ') return act('undo')
     if (k === 'Escape' && !['loading', 'death', 'win'].includes(dialog))
       act('back')
     else if (k === 'KeyI' && dialog === 'journal') hide()
@@ -1260,6 +1535,8 @@ window.onkeydown = (e) => {
   }
   if (k === 'KeyI') journal()
   if (k === 'KeyQ') heal()
+  if (k === 'KeyH' && s.isle === 7 && !tuned(s))
+    toast('Agathe points to bell ' + (hint(s) + 1) + ' from the left')
   if (k === 'KeyL') lockToggle()
   if (k === 'KeyF') attack(true)
   if (k === 'Tab') wheel()
@@ -1349,7 +1626,17 @@ function move(dt) {
   else if (p.walk && p.attack <= 0) p.angle = heading
   const wasAir = p.air
   world.platform(s, dt, p)
-  if (p.ride && !p.ride.lift && s.isle === 2) narrate(s, p, 'ferry')
+  if (p.ride && !p.ride.lift && s.isle === 2) {
+    narrate(s, p, 'ferry')
+    if (
+      s.history[7]?.ending === 'send' &&
+      p.ride.hold > 0 &&
+      p.crossing !== p.ride.sign
+    ) {
+      play('briNote4_1', 1.18)
+      p.crossing = p.ride.sign
+    }
+  }
   const drift = p.air ? dt : 0
   if (p.air) {
     const damping = Math.exp(-dt * (p.walk ? 4 : 1.75))
@@ -1416,7 +1703,13 @@ function move(dt) {
         )
       } else {
         if (s.isle === 2) narrate(s, p, 'bell')
-        toast(ready(s) ? 'Portal open' : 'Switch activated')
+        toast(
+          s.isle === 2
+            ? 'Shift token recovered · I to inspect'
+            : ready(s)
+              ? 'Portal open'
+              : 'Switch activated',
+        )
       }
       save()
     }
@@ -1433,6 +1726,19 @@ function set(selector, html) {
   }
 }
 function hud() {
+  set(
+    '#chimes',
+    s.isle === 7 && !tuned(s)
+      ? '<div>' +
+          s.bells
+            .map(
+              (lit, i) =>
+                '<b class="' + (lit ? 'lit' : '') + '">' + (i + 1) + '</b>',
+            )
+            .join('') +
+          '</div>Ring a bell to flip it and its neighbors · <kbd>H</kbd> Hint'
+      : '',
+  )
   const bOpen = !!p.board?.open,
     r = p.ritual
   $('main').classList.toggle('table', bOpen)
@@ -1535,7 +1841,7 @@ function hud() {
     '#hotbar',
     btn('heal', '<kbd>Q</kbd> Heal × ' + s.food) +
       (s.companion ? btn('wheel', '<kbd>Tab</kbd> ' + spells[s.spell]) : '') +
-      btn('journal', '<kbd>I</kbd> Inventory') +
+      btn('journal', '<kbd>I</kbd> Inventory · Artifacts') +
       btn('pause', '<kbd>Esc</kbd> Pause'),
   )
   const b = s.foes.find((e) => e.boss && e.engaged && e.hp > 0)
@@ -1547,7 +1853,7 @@ function hud() {
     '#boss',
     b
       ? '<h3>' +
-          wardens[s.isle] +
+          (s.trial ? trials[s.trial].name : wardens[s.isle]) +
           '</h3><div class="bar"><b style="width:' +
           (100 * b.hp) / b.max +
           '%"></b></div><small>' +

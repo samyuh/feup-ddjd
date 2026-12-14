@@ -40,14 +40,29 @@ Follow the gold diamond around the great crystal to find Agathe. Approach her to
 | Undo, reset, leave board | Z, R, Esc or E |
 | Advance dialogue or skip a purification scene | Enter |
 
-## The six isles
+## The seven isles
 
 1. **A Knock in the Stone** — Find Agathe and activate three switches. Garnet adds 15 damage to heavy strikes, Malachite restores 20 extra health per mushroom and Citrine shortens reloads to one second. Prism takes on the color of your active element. Open Inventory to equip minerals and reread memories.
 2. **The Empty Foundry** — Stand on the piston to ride it up. Wait for the ferry to slow at the landing, then jump aboard. Use the far switch to open the next portal.
 3. **A Fire That Remembers** — Defeat Ferrum and press E at the crystal to learn Fire. Wardens chain two attacks below half health. Watch for the second warning before moving back in.
 4. **The Missing Line** — Take the notebook scroll. Select Fire and shoot the two lanterns in the dormant arches to recover the hidden ink.
 5. **Seven Steps Home** — Match the seven numbered stones to their squares. Stones move like chess rooks, along a clear row or column. Each move changes the real climbing surfaces. The completed staircase unlocks Air. Jump up from the west rim and follow the ferries and lifts to the high switch.
-6. **The Last Breath** — Face Zephyr. Use Fire to burn him or Air to interrupt a windup. Purify the last crystal to finish the story.
+6. **The Last Breath** — Face Zephyr. Use Fire to burn him or Air to interrupt a windup. Purify the crystal and choose **Follow the sound**. If your save already has this crystal purified, use the gold ring on the west side of Isle 6.
+7. **The Bell Above the Clouds** — Ring a bell to toggle its light and those of its immediate neighbors. Light all six to awaken the Pendulum. Press **H** for the next move on a shortest solution. After the fight, approach the relic and press **E** to answer the knocks. Your choice of ending stays with your save.
+
+## Recovered artifacts
+
+Press **I → Inspect artifacts**. Drag an object to rotate it, choose **Examine reverse** to read the other side, and use **← / →** to browse the eight objects. Old saves recover artifacts from story and island progress. **Memories** in the inventory holds the dialogue transcript.
+
+Three objects hide optional challenges. Read the reverse for a clue, then open the trial. Use **Z** to undo a move. You can close the puzzle and return to it later.
+
+| Artifact | Puzzle | Guardian |
+| --- | --- | --- |
+| Shift token from the foundry switch | Light a grid of 25 lamps | The Toll Collector |
+| Furnace seal from Ferrum’s crystal | Align nine linked compass needles | The Glassblower |
+| The seventh step from the staircase | Visit every square once with a knight | The Cartographer |
+
+The fights take place in the belfry. Win to uncover a hidden inscription on the artifact. You can retry or leave through the pause menu. The journey resumes with your original supplies and health.
 
 ## Combat and saving
 
@@ -65,7 +80,7 @@ The game stores one journey in this browser’s local storage on island entry, a
 
 `src/botany.js` generates solid stems, leaves, fronds, petals and seed heads for nine plant types. `src/wood.js` sweeps tapered sections along curved trunks, roots and limbs. `src/foliage.js` groups plants by location and switches between detailed and simpler meshes with distance. `src/landscape.js` builds individual grass blades from the original Unity grass positions and additional samples on the path edges.
 
-The stone arch and flagstones in `src/arcade.js` frame the first path. `src/realm.js` builds the distant ruins, hanging rocks, quartz spires and flowing waterfalls around the playable islands. These distant islands are scenery. The six campaign destinations are unchanged.
+The stone arch and flagstones in `src/arcade.js` frame the first path. `src/realm.js` builds the distant ruins, hanging rocks, quartz spires and flowing waterfalls around the playable islands. These distant islands are scenery. The original six islands retain their layouts. `src/belfry.js` builds the seventh island around a clock face. `src/regalia.js` fits faceted crystal armor to Galena’s animated skeleton and gives Agathe a luminous seam and two mineral ears.
 
 [View the opening scene at 4K](screenshots/sky-realm.jpg)
 
@@ -74,7 +89,7 @@ The stone arch and flagstones in `src/arcade.js` frame the first path. `src/real
 Only the optional Unity import scripts need the sibling Unity project. The browser build, game and test suite are self-contained.
 
 - `npm run build` generates a static site in `dist/`. Serve it at the root of an HTTP server or use `npm run preview`.
-- Run `npx playwright install chromium` once, then `npm test`. The tests check plant mesh closure and volume, melee combos, dodges, spell effects, the six entrances, camera-relative WASD, model facing, wall and ceiling contact, low steps, camera clearance, portal and switch heights, save reload, Agathe and the first portal transition. The browser test uses a stepped clock and direct placement for interaction tests. It checks free fire and reload, a lift ride and dismount, both warden phase changes, both purification outcomes, the lanterns and the seven-stone solution. It also walks and jumps Galena up the solved stairs to the original ledge. It checks every requested game image for 4K dimensions. Run `ULTRA=1 npm test` with hardware acceleration for the 3840 × 2160 check.
+- Run `npx playwright install chromium` once, then `npm test`. The tests check plant mesh closure and volume, melee combos, dodges, spell effects, the seven entrances, camera-relative WASD, model facing, wall and ceiling contact, low steps, camera clearance, portal and switch heights, save reload, Agathe and the first portal transition. The browser test uses a stepped clock and direct placement for interaction tests. It checks free fire and reload, a lift ride and dismount, the campaign wardens, purifications, the lanterns and the seven-stone solution. It also walks and jumps Galena up the solved stairs to the original ledge. It also checks all 64 bell arrangements, both endings, artifact recovery, puzzle persistence and the three trial guardians. It checks every requested game image for 4K dimensions. Run `ULTRA=1 npm test` with hardware acceleration for the 3840 × 2160 check.
 - `python3 scripts/levels.py` regenerates the scene placement data and grass buffers from this project's Unity scenes and prefabs. The original island meshes load directly from `models/Islands/`. The stone texture and MP3s are browser conversions of the project's rock albedo and FMOD assets. Run `scripts/textures.sh` with FFmpeg to compile the title artwork, surfaces and emission masks. The title artwork is upscaled from a 1672 × 941 AI-generated illustration to 6144 × 3456 for widescreen displays. The 4096-pixel maps include upscaled generated art and original 2K masks. The original rock albedo, shadow map and grass coverage map have native 4096 × 4096 resolution.
 - The 8192 × 4096 sky panorama is a pre-rendered cloud volume. A smaller copy supplies image-based lighting. Both files ship with the game. Regeneration is optional and requires CUDA and FFmpeg.
 

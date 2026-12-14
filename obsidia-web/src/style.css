@@ -1162,3 +1162,128 @@ main.duel #hotbar {
 main:has(#toast.controls:not(:empty)) #hotbar {
   display: none;
 }
+#chimes:not(:empty) {
+  position: absolute;
+  top: 3%;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  padding: 0.68em 2em;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #0b0b1cce 14%,
+    #0b0b1cce 86%,
+    transparent
+  );
+  font-size: clamp(12px, 1.52vh, 22px);
+  color: #fff3d4;
+  text-shadow: 0 1px 3px #000;
+}
+#chimes b {
+  display: inline-grid;
+  place-items: center;
+  margin: 0 0.35em 0.55em;
+  width: 2em;
+  height: 2em;
+  border-radius: 50%;
+  border: 1px solid #d5be9a;
+  background: #20182d;
+  font-family: var(--serif);
+}
+#chimes .lit {
+  background: #ffcf77;
+  color: #2c1425;
+  box-shadow: 0 0 15px #e78142;
+  text-shadow: none;
+}
+@media (max-width: 1050px) {
+  #chimes:not(:empty) {
+    top: 14%;
+    font-size: 11px;
+  }
+}
+article.archive {
+  width: min(870px, 94vw);
+  background: radial-gradient(ellipse at 18% 44%, #302843, #100f20 58%);
+  border: 1px solid #9a7958;
+}
+.exhibit {
+  display: grid;
+  grid-template-columns: 45% 1fr;
+  gap: 24px;
+  align-items: center;
+}
+#object {
+  height: clamp(190px, 38vh, 355px);
+  background: radial-gradient(circle, #fff1ad14, transparent 70%);
+}
+#object canvas {
+  position: static;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+#object canvas:active {
+  cursor: grabbing;
+}
+.exhibit small {
+  color: #d5b689;
+  font-size: 12px;
+}
+.transcript {
+  text-align: left;
+}
+.transcript p {
+  font-size: 14px;
+}
+.transcript blockquote {
+  margin: 18px 0;
+  padding: 16px 21px;
+  color: #39271c;
+  background: linear-gradient(110deg, #c59d68, #f6dfb1 30%, #e0c290);
+  font:
+    italic 18px/1.48 Georgia,
+    serif;
+  box-shadow: 0 6px 20px #0005;
+  user-select: text;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.secret {
+  color: #fbd489;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(var(--n), 1fr);
+  gap: 5px;
+  width: min(34vh, 86%);
+  margin: 14px auto;
+}
+article .tiles button:not(.close) {
+  aspect-ratio: 1;
+  padding: 0;
+  margin: 0;
+  font: 500 22px var(--serif);
+  justify-content: center;
+}
+.tiles button.lit {
+  color: #ffe8b1;
+  background: #83532d88;
+  border-color: #ffc77e;
+  box-shadow: inset 0 0 12px #ec92452b;
+}
+@media (max-width: 680px) {
+  .exhibit {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .actions button:not(.close) {
+    font-size: 12px;
+    padding: 8px 4px;
+  }
+}

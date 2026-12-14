@@ -4,7 +4,7 @@
 
 Use a desktop browser with WebGL 2, a keyboard, and a mouse.
 
-Galena and Agathe travel across six floating islands to cleanse corrupted crystals and discover what shattered their world.
+Galena remembers two knocks on the kitchen door. Eleven years after the sky broke, Agathe hears them again. Follow the sound across the floating islands and uncover what happened to Galena’s family.
 
 ## Original Unity project
 
@@ -14,7 +14,7 @@ The [`obsdia-unity`](obsdia-unity/) folder preserves the original Unity and FMOD
 
 ## Web edition
 
-OpenAI Codex, an AI coding agent, later adapted and enhanced Obsidia for the browser. The [web edition](obsidia-web/) keeps the original six islands and adds new artwork, an expanded story, and updated combat and puzzles.
+OpenAI Codex, an AI coding agent, later adapted and enhanced Obsidia for the browser. The [web edition](obsidia-web/) in this branch keeps the original six islands and adds a seventh, **The Bell Above the Clouds**. Examine recovered artifacts to find handwritten clues and unlock three optional boss fights.
 
 ![Galena and Agathe looking out over the floating islands in the web edition's title artwork](obsidia-web/public/dawn.jpg)
 

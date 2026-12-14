@@ -1,3 +1,6 @@
+export { collection, inspect } from './archive'
+import { regalia, colorStones } from './regalia'
+import { belfryView } from './belfry'
 import { cuts, crystalLight } from './facets'
 import { realm } from './realm'
 import { atmosphere, daylight } from './atmosphere'
@@ -158,7 +161,7 @@ function load(url) {
   return cache.get(url)
 }
 const vista = realm(scene)
-let root, player, companion, grass, level, boardView, altar, ritual
+let tower, root, player, companion, grass, level, boardView, altar, ritual
 let solid = [],
   physics,
   rides = [],
@@ -316,11 +319,12 @@ function glow(m, color, size) {
 async function actor(url, scale, p, paint) {
   const raw = await load(url),
     m = clone(raw)
+  const keepsake = url === hero || url === pet ? regalia(m, url === pet) : null
   root.add(m)
   m.scale.setScalar(scale)
   m.position.fromArray(p)
   m.traverse((o) => {
-    if (!o.isMesh) return
+    if (!o.isMesh || url === hero || url === pet) return
     if (o.isSkinnedMesh) cuts(o.geometry)
     o.frustumCulled = false
     o.castShadow = o.receiveShadow = true
@@ -330,7 +334,7 @@ async function actor(url, scale, p, paint) {
   })
   const pose = animator(m, raw.animations)
   pose({ key: url === pet ? 'float_slow' : '_idle' }, 0.2)
-  return { m, pose, patch: contact(scale > 0.015 ? 5 : 1.55) }
+  return { m, pose, keepsake, patch: contact(scale > 0.015 ? 5 : 1.55) }
 }
 function collision(group) {
   group.traverse((o) => {
@@ -360,6 +364,7 @@ function clear() {
   boardView = altar = null
   camera.zoom = 1
   camera.updateProjectionMatrix()
+  tower?.dispose()
   grass?.dispose()
   player?.arc.dispose()
   scene.remove(root)
@@ -381,9 +386,10 @@ export async function build(s) {
   skins = []
   cores = []
   level = levels[s.isle - 1]
+  tower = s.isle >= 6 ? belfryView(root, s, material('stone')) : null
   const pos = [s.x, s.y, s.z]
   const [island, g, a] = await Promise.all([
-    model('island' + s.isle),
+    tower?.island || model('island' + s.isle),
     actor(hero, 0.011, pos, (m) =>
       material(m.name.includes('obsidian') ? 'obsidian' : 'galena'),
     ),
@@ -407,7 +413,7 @@ export async function build(s) {
   // Keep the surrounding island silhouettes at their Unity world offsets.
   await Promise.all(
     levels.map(async (l, index) => {
-      if (l === level) return
+      if (l === level || index === 6) return
       const d = l.offset.map(
         (n, j) => (n - level.offset[j]) * (j === 2 ? -1 : 1),
       )
@@ -458,19 +464,22 @@ export async function build(s) {
   await Promise.all(
     s.foes.map(async (e) => {
       const air = s.isle > 3
-      const obj = await actor(
-        e.boss ? (air ? airBoss : boss) : air ? airSpider : spider,
-        e.boss ? 0.016 : 0.009,
-        [e.x, e.y, e.z],
-        (m) =>
-          material(
-            m.name.includes('obsidian')
-              ? 'obsidian'
-              : air
-                ? 'air_crystal'
-                : 'fire_crystal',
-          ),
-      )
+      const obj =
+        s.isle === 7
+          ? { m: tower.m, pose: () => {}, patch: contact(4) }
+          : await actor(
+              e.boss ? (air ? airBoss : boss) : air ? airSpider : spider,
+              e.boss ? 0.016 : 0.009,
+              [e.x, e.y, e.z],
+              (m) =>
+                material(
+                  m.name.includes('obsidian')
+                    ? 'obsidian'
+                    : air
+                      ? 'air_crystal'
+                      : 'fire_crystal',
+                ),
+            )
       const glint = new T.PointLight(0xffdf8e, 0, e.boss ? 5 : 2)
       root.add(glint)
       foes.push({ e, glint, ...obj })
@@ -726,6 +735,8 @@ function look(s, aim, battle = 0, dt = 0, p = null) {
       ray.intersectObject(mesh, false).length > 0
     )
   }
+  if (tower?.gateway.visible && occludes(tower.gateway))
+    tower.gateway.visible = false
   for (const mesh of solid)
     if (mesh.name.includes('portal')) mesh.visible = !occludes(mesh)
   for (const gate of gates)
@@ -824,6 +835,7 @@ export function draw(s, dt, t, p) {
     companion.m.position.copy(origin).add(travel)
     companion.m.rotation.y = s.yaw + Math.PI + Math.sin(t) * 0.5
   } else companion.m.position.y = agathe[1] + Math.sin(t * 2) * 0.12
+  tower?.update(t, dt)
   grass.update(t, s)
   vista.update(t)
   const ore = material('galena')
@@ -834,6 +846,8 @@ export function draw(s, dt, t, p) {
     1.53 +
     (p.tuning > 0 ? 4 * Math.sin((Math.PI * p.tuning) / 0.56) : 0) +
     (p.shield > 0 ? 1.4 : 0)
+  colorStones(ore.color, hue)
+  player.keepsake.visible = (s.ending || s.history[7]?.ending) === 'keep'
   player.arc.update(s, p, ore.color)
   material('agate').color.copy(hue)
   switches.forEach((g, i) =>
@@ -960,3 +974,4 @@ export function draw(s, dt, t, p) {
   document.querySelector('#markers').innerHTML = labels
   render(scene)
 }
+export { sky }

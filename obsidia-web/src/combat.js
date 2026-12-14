@@ -23,6 +23,11 @@ export function strikeTargets(s, p, canSee) {
 }
 
 export const attacks = {
+  peal: 'Bell peal',
+  kiln: 'Kiln vents',
+  meridian: 'Meridians',
+  cross: 'Clock hands',
+  toll: 'Sixth toll',
   bite: 'Bite',
   slam: 'Hammerfall',
   meteor: 'Meteor shower',
@@ -61,9 +66,23 @@ export function planAttack(s, e, follow = false, ground = () => s.y) {
     else if (!follow && range(s, e) < 5.6) kind = 'slam'
     else kind = fire ? 'quake' : 'vortex'
   }
+  if (s.isle === 7) kind = follow ? 'quake' : e.round % 2 ? 'cross' : 'toll'
+  if (s.trial) {
+    const patterns = {
+      bell: ['peal', 'quake', 'peal'],
+      fire: ['meteor', 'kiln', 'gale'],
+      stairs: ['meridian', 'vortex', 'cross'],
+    }
+    kind = patterns[s.trial][follow ? 2 : e.round % 2 ? 0 : 1]
+  }
   const duration = follow
     ? 0.93
     : {
+        peal: 1.55,
+        kiln: 1.56,
+        meridian: 1.8,
+        cross: 1.75,
+        toll: 1.7,
         bite: 0.76,
         slam: 1.13,
         meteor: 1.62,
@@ -84,7 +103,42 @@ export function planAttack(s, e, follow = false, ground = () => s.y) {
     second: follow,
     follow: rage && !follow && e.round % 2 === 0,
   }
-  if (kind === 'slam' || kind === 'bite') {
+  if (kind === 'peal') {
+    target.r = 3.5
+    target.extra = [-1, 1].map((side) => ({
+      x: e.x + side * 3 * Math.cos(e.heading),
+      z: e.z - side * 3 * Math.sin(e.heading),
+      r: 2,
+    }))
+  } else if (kind === 'kiln') {
+    target.r = 1.13
+    target.angle = e.heading
+    target.half = 8
+    target.extra = [-1, 1].map((side) => ({
+      ...target,
+      x: s.x + side * 4.2 * Math.cos(e.heading),
+      z: s.z - side * 4.2 * Math.sin(e.heading),
+    }))
+  } else if (kind === 'meridian') {
+    target.r = 0.97
+    target.angle = e.heading
+    target.half = 8
+    target.extra = [-1, 1].map((side) => ({
+      ...target,
+      angle: e.heading + (side * Math.PI) / 3,
+    }))
+  } else if (kind === 'cross') {
+    target.angle = e.heading
+    target.half = 7
+    target.r = 1.28
+    target.extra = [{ ...target, angle: e.heading + Math.PI / 2 }]
+  } else if (kind === 'toll') {
+    target.r = 2.24
+    target.extra = Array.from({ length: 5 }, (_, i) => {
+      const a = (i * 2 * Math.PI) / 5 + e.heading
+      return { x: s.x + 5 * Math.sin(a), z: s.z + 5 * Math.cos(a), r: 1.63 }
+    })
+  } else if (kind === 'slam' || kind === 'bite') {
     const reach = Math.min(
       kind === 'slam' ? 3.15 : 1.3,
       Math.hypot(s.x - e.x, s.z - e.z),

@@ -5,128 +5,184 @@ export const chapters = [
   'The Missing Line',
   'Seven Steps Home',
   'The Last Breath',
+  'The Bell Above the Clouds',
 ]
 export const lines = {
   1: [
-    [
-      'Galena',
-      'I can’t feel my hands. I can hear the roots through the stone.',
-    ],
-    ['Galena', 'Agathe? Two knocks if you can hear me. Like we practised.'],
+    ['Galena', 'Dad? The kitchen floor’s gone.'],
+    ['Galena', 'Agathe, are you in there? Two knocks if you can hear me.'],
   ],
   join: [
-    ['Agathe', 'Two bright taps. A folded map drops at Galena’s feet.'],
+    [
+      'Agathe',
+      'Tap. Tap. A folded scrap of paper slips out of the seam in her shell.',
+    ],
     [
       'Galena',
-      'That’s Dad’s handwriting. He drew the islands apart. How could he know where they’d fall?',
+      'Dad drew this on the back of our shopping list. Six islands. Yesterday you could walk to the foundry.',
     ],
   ],
   first: [
     [
       'Galena',
-      'The switch left a trace in my hands. I wonder what the others remember.',
+      'My hands changed color. There’s a switch like this under Dad’s workbench.',
     ],
-  ],
-  bell: [
     [
-      'Galena',
-      'I rang that bell every night. Dad would come up from the furnace with soot in his eyebrows.',
+      'Agathe',
+      'She presses her shell to the stone. Somewhere inside, a tiny bell rings.',
     ],
-    ['Agathe', 'The bell rings again. Its echo cuts off halfway.'],
   ],
   2: [
     [
       'Galena',
-      'The foundry lift is still running. Dad used to leave it down for the night shift.',
+      'See that wet footprint on the lift? Dad always washed one boot before he remembered to take them off.',
     ],
     [
       'The map',
-      'Ride the piston up. Cross on the stone ferry. Ring the bell on the far bank.',
+      'Ride the piston. Take the ferry. Ring the shift bell on the far bank.',
     ],
   ],
   ferry: [
     [
       'Agathe',
-      'Two knocks from the carriage. Two more from somewhere far below.',
+      'Two taps on the rail. From underneath the carriage, two taps answer.',
+    ],
+    ['Galena', 'That’s our signal. How did he get down there?'],
+  ],
+  bell: [
+    [
+      'Galena',
+      'I used to ring this to call him home for supper. He’d always say “one more minute.”',
+    ],
+    [
+      'The shift bell',
+      'The hammer strikes. The sound breaks off halfway through the note.',
     ],
   ],
   3: [
     [
-      'Galena',
-      'The smith is still at his post. Look at his legs. The black glass goes right through him.',
+      'Ferrum',
+      'Get back on the ferry, girl. I can feel the hammer lifting again.',
     ],
+    ['Galena', 'Ferrum, open your claws. Let me get that glass out.'],
   ],
   fire: [
     [
-      'The smith',
-      'Your father asked the tower for one more minute. The old man gave it to him.',
+      'Ferrum',
+      'I was closing the furnace when the floor split. Your dad was on the other side.',
     ],
-    [
-      'Galena',
-      'The day the sky broke. They stopped the fire before it reached us.',
-    ],
-    ['The smith', 'They stopped everything. Even the people running from it.'],
+    ['Father', 'Give me one minute, Zephyr. My little girl’s still upstairs.'],
+    ['Ferrum', 'The keeper held the bell still. Your dad got you out.'],
+    ['Galena', 'So why is the bell still quiet?'],
+    ['Ferrum', 'Ask the little one. She was the last thing he sent across.'],
   ],
   4: [
-    ['Galena', 'A page from Dad’s notebook. Someone tore out the last line.'],
+    [
+      'Galena',
+      'His notebook. The last page smells of burnt sugar. He used to write secret messages in milk.',
+    ],
   ],
   scroll: [
     [
       'The notebook',
-      'Stone holds a moment. Fire gives it motion. Air carries it away.',
+      'Galena, if you’re reading this, you’ve already worked out the first bit.',
     ],
     [
       'Galena',
-      'An impression in the paper. Two lamps, one on either side of the archway. Let’s give them a flame.',
+      'Two lamps in the arches. Agathe, a little fire in each. Let’s see what he hid.',
     ],
   ],
-  wick: [['Father', 'A little lower, Galena. You’ll singe your eyebrows.']],
+  wick: [['Father', 'A little lower, spark. You’ll singe your eyebrows.']],
   light: [
     [
-      'Galena',
-      'The heat brought up the ink on the back. Seven steps. He drew our stairs at home.',
+      'The notebook',
+      'I cut the town loose in six pieces. The furnace will fall away when the bell finishes ringing.',
     ],
+    ['Galena', 'Here’s our house. Seven stairs up to the bell rope.'],
     [
-      'Father',
-      'When the old man asks you for a minute, make him promise to give it back.',
+      'The notebook',
+      'I’m still holding the cut end. Don’t wait for me to let go.',
     ],
   ],
   5: [
     [
       'Galena',
-      'The old training board. We used to race up the stairs before Dad moved the pieces again.',
+      'He built this board so I could practise the stairs with my new legs. I hated it.',
     ],
     [
       'Agathe',
-      'A low chime. Seven stones answer, each a note higher than the last.',
+      'Seven notes rise from the stones. She whistles the last one badly.',
     ],
+    ['Galena', 'You always did that so I’d finish the tune.'],
   ],
   stairs: [
     [
       'Galena',
-      'That tune. He’d whistle it when he came home. I thought I’d forgotten.',
+      'I remember now. I was on the top step when he threw you to me.',
+    ],
+    [
+      'Father',
+      'Two knocks means I’m here. Even through a wall. Even in the dark.',
     ],
   ],
   6: [
-    [
-      'The keeper',
-      'If I let the wind go, the last minute ends. Your father is still alive inside it.',
-    ],
-    ['Galena', 'All these years I thought you wanted the tower for yourself.'],
+    ['Zephyr', 'I gave my brother a minute. I’ve held it for eleven years.'],
+    ['Galena', 'Uncle? I thought you went down with the furnace.'],
+    ['Zephyr', 'If I finish that note, he will. Please go home, Gale.'],
   ],
   air: [
-    ['Father', 'Two knocks, little spark. You always came looking for me.'],
-    ['Galena', 'I know what the last line says now.'],
-    ['Galena', 'Love someone enough to let the next minute come.'],
+    ['Galena', 'You can put the rope down. I’ll take this end.'],
+    ['Zephyr', 'I’ve forgotten what his voice sounds like.'],
+    ['Agathe', 'A cough. A laugh. The scrape of a boot on the kitchen step.'],
+    ['Father', 'You two still standing there? Supper’s getting cold.'],
+    ['Zephyr', 'Oh. There you are.'],
+  ],
+  7: [
+    [
+      'Galena',
+      'Six bells. One for each piece he cut free. What’s that ticking behind them?',
+    ],
+    [
+      'The brass plate',
+      'Every bell changes its own light and the one on either side. Give all six a voice.',
+    ],
+    ['Agathe', 'Two soft taps. Three lights flutter with each sound.'],
+  ],
+  awake: [
+    ['The Pendulum', 'One more minute. One more minute.'],
+    ['Galena', 'It’s still obeying him. Agathe, we have to break the clock.'],
+  ],
+  still: [
     [
       'Agathe',
-      'Two taps. For the first time, the wind carries them past the tower.',
+      'Two taps come from inside the broken clock. For once, she waits for Galena to answer.',
+    ],
+  ],
+  keep: [
+    [
+      'Galena',
+      'I kept the little brass tongue. It knocks against the buckle on my satchel when I walk.',
+    ],
+    [
+      'Zephyr',
+      'I can tell it’s you halfway up the street. Just like your dad.',
+    ],
+  ],
+  send: [
+    [
+      'Galena',
+      'We hung the little brass tongue under the ferry. Now every crossing rings the last note.',
+    ],
+    [
+      'Zephyr',
+      'Some mornings I ride all the way out and back just to hear it.',
     ],
   ],
 }
 export const wardens = {
   3: 'Ferrum · The Bound Smith',
   6: 'Zephyr · Keeper of the Minute',
+  7: 'The Pendulum · Last Order',
 }
 export function narrate(s, p, key) {
   if (!lines[key] || s.memories.includes(key)) return

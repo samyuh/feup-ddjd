@@ -1,3 +1,4 @@
+import './chimes.mjs'
 import { solution } from './board.mjs'
 import { checkCombat } from './combat.mjs'
 import { chromium } from 'playwright'
@@ -201,7 +202,7 @@ const server = await createServer({
        equip(0)
        usePower()
      }
-     if(s.isle===6)equip(1)
+     if(s.isle>=6)equip(1)
      if(!e.enraged||!stopAtWarning){
        if(p.attack<=0&&p.reload<=0&&s.ammo)attack(true)
      }
@@ -214,7 +215,7 @@ const server = await createServer({
    stopAtWarning=true
    const e=s.foes[0]
    place(e.x+5.5,e.y,e.z, -Math.PI/2)
-   s.powers=s.isle===6?3:1
+   s.powers=s.isle>=6?3:1
    equip(s.powers-1)
    render()
    attack(true)
@@ -252,11 +253,79 @@ const server = await createServer({
    verify(!s.purified&&p.ritual,'Did not animate')
  }
  window.afterRitual=()=>{
-   if(s.isle===3)step(240)
+   if(s.isle===3)step(Math.ceil((p.ritual.duration-p.ritual.t)/.025)+1)
    verify(!p.ritual&&s.purified&&ready(s),'Ritual did not complete')
    verify(s.powers===(s.isle===3?2:3),'Power missing')
    verify(dialog===(s.isle===6?'win':''),'Win state')
    render()
+ }
+ window.bellTest=async()=>{
+   verify(s.isle===7&&s.history[6].purified,'Missing sixth island')
+   step(5);render()
+   const pull=i=>{place(...bells[i],Math.PI);step();interact()}
+   pull(1)
+   await start(JSON.parse(localStorage.getItem('obsidia-original-v1')))
+   verify(s.bells.join()==='true,true,true,false,false,false','Bell state lost')
+   pull(4)
+   verify(tuned(s)&&s.foes[0].hp===620,'Dormant guardian')
+   step(10)
+   window.warden()
+ }
+ window.answerTest=async()=>{
+   const e=s.foes[0]
+   stopAtWarning=false
+   duelUntil(e,()=>e.hp===0)
+   step(60)
+   const resume=localStorage.getItem('obsidia-original-v1')
+   for(const choice of ['keep','send']){
+    await start(JSON.parse(resume))
+    place(...heart);step(2);interact()
+    verify(dialog==='win'&&document.querySelector('[data-act=keep]'),'Missing final choice')
+    act(choice)
+    verify(s.ending===choice&&s.memories.includes(choice),'Missing ending')
+    act('back')
+    await start(arrive(6,s))
+    verify(s.purified&&s.history[7].ending===choice,'Lost progress returning')
+    await start(arrive(7,s))
+    verify(s.ending===choice&&!s.foes[0].hp,'Boss respawn')
+   }
+ }
+ window.openArchive=async()=>{
+  const journeyState=arrive(1)
+  Object.assign(journeyState,{memories:[1,'join','bell','fire','scroll','stairs','air','still'],companion:true,powers:3})
+  await start(journeyState)
+  step(5)
+  journal()
+  act('artifacts')
+  verify(world.collection({memories:[],isle:6,companion:true,purified:true}).length===7,'Legacy save missing artifacts')
+  verify(world.collection(s).length===8,'Missing artifacts')
+  for(let i=0;i<8;i++){
+   const fragment=document.querySelector('#fragment').textContent
+   act('turn')
+   verify(document.querySelector('#fragment').textContent!==fragment,'Unreadable reverse')
+   act('next')
+  }
+ }
+ window.enterTrial=(key,route)=>{
+  browse(world.collection(s).findIndex(a=>a[0]===key))
+  act('lock')
+  act('tile0');act('undo')
+  for(const i of route)act('tile'+i)
+  verify(puzzle.solved(),'Puzzle cannot open '+key)
+  act('archive')
+  act('lock')
+  verify(puzzle.solved()&&JSON.parse(localStorage.getItem('obsidia-original-v1')).locks[key].length===route.length,'Puzzle progress lost')
+  act('duel')
+ }
+ window.beatTrial=()=>{
+  const e=s.foes[0]
+  stopAtWarning=false
+  duelUntil(e,()=>e.hp===0)
+  step(60)
+  verify(dialog==='win'&&journey.victories.includes(s.trial),'Trial incomplete')
+  const stored=JSON.parse(localStorage.getItem('obsidia-original-v1'))
+  verify(stored.isle===1&&!stored.trial&&stored.victories.includes(s.trial),'Trial overwrote save')
+  act('leaveTrial')
  }
  window.interactions=async()=>{
  await start(arrive(1))
@@ -376,6 +445,35 @@ try {
       await page.evaluate(() => window.afterRitual())
       await capture('end' + i)
     }
+  }
+  await page.click('[data-act=ascend]')
+  await page.waitForSelector('#chimes b')
+  if (process.env.CAPTURE) await page.screenshot({ path: '/tmp/isle7.png' })
+  await page.evaluate(() => window.bellTest())
+  if (process.env.CAPTURE) await page.screenshot({ path: '/tmp/boss7.png' })
+  await page.evaluate(() => window.answerTest())
+  console.log(
+    'Verified seventh island, puzzle reload, Pendulum, both endings and return',
+  )
+  await page.evaluate(() => window.openArchive())
+  const routes = {
+    bell: [0, 2, 6, 9, 10, 12, 17, 18, 20, 23],
+    fire: [0, 0, 1, 3, 4, 4, 5, 6, 7, 8],
+    stairs: [
+      0, 7, 4, 13, 2, 5, 16, 23, 14, 3, 6, 15, 12, 9, 18, 21, 10, 1, 8, 19, 22,
+      11, 20, 17, 24,
+    ],
+  }
+  for (const [key, route] of Object.entries(routes)) {
+    await page.evaluate(([k, r]) => window.enterTrial(k, r), [key, route])
+    await page.waitForSelector('main:visible')
+    await page.waitForSelector('#overlay', { state: 'hidden', timeout: 45000 })
+    await page.evaluate(() => window.warden())
+    if (process.env.CAPTURE)
+      await page.screenshot({ path: '/tmp/trial-' + key + '.png' })
+    await page.evaluate(() => window.beatTrial())
+    await page.waitForSelector('#overlay', { state: 'hidden', timeout: 45000 })
+    console.log('Won trial', key)
   }
   await page.evaluate(() => window.interactions())
   await page.waitForFunction(() =>

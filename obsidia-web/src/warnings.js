@@ -124,7 +124,13 @@ export function telegraph(root, actor, s, floor) {
     actor.warning?.forEach((view) => view.dispose())
     actor.warning = target
       ? impacts(target).map((zone) =>
-          zoneView(root, zone, s.isle < 4, target.kind === 'meteor', floor),
+          zoneView(
+            root,
+            zone,
+            s.isle < 4 || s.trial === 'fire',
+            ['meteor', 'toll'].includes(target.kind),
+            floor,
+          ),
         )
       : null
     actor.marked = target

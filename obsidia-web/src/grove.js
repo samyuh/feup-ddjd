@@ -77,8 +77,18 @@ const stands = [
     [-20, -20, 1.17],
     [-12, 23, 0.9],
   ],
+  [
+    [16, 7, 1.3],
+    [-16, 7, 1.24],
+    [16, -6, 1, true],
+    [-16, -6, 1, true],
+    [9, 15, 0.9],
+    [-9, 15, 0.85],
+  ],
 ]
-const canopies = [0xc8bc75, 0xe29d3f, 0xcd5825, 0xa6c675, 0x98b552, 0xca8951]
+const canopies = [
+  0xc8bc75, 0xe29d3f, 0xcd5825, 0xa6c675, 0x98b552, 0xca8951, 0xf5ab53,
+]
 
 export function grove(group, isle, anchors, wind, stone, island) {
   let seed = isle * 8891
