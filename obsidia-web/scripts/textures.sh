@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compile the original artwork into standalone 4K game maps. Requires FFmpeg.
+# Compile the 4K game maps and 6K title artwork. Requires FFmpeg.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p public/maps
@@ -19,5 +19,5 @@ sheet surfaces moss limestone gravel slate &
 surfaces=$!
 compile "../obsdia-unity/Assets/Models/Textures/companion_emission_map.png" agathe
 compile "../obsdia-unity/Assets/Models/Textures/mc_emission_map 1.png" galena
-ffmpeg -y -loglevel error -i scripts/art/dawn.png -vf scale=4096:2304:flags=lanczos -q:v 1 -pix_fmt yuvj444p public/dawn.jpg
+ffmpeg -y -loglevel error -i scripts/art/dawn.png -vf "scale=6144:3456:flags=lanczos+accurate_rnd+full_chroma_int,unsharp=7:7:0.55:7:7:0" -q:v 1 -pix_fmt yuvj444p public/dawn.jpg
 wait "$surfaces"

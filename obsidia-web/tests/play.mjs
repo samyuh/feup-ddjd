@@ -1,3 +1,4 @@
+import { solution } from './board.mjs'
 import { checkCombat } from './combat.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
@@ -13,6 +14,9 @@ const server = await createServer({
           return (
             code +
             `
+          export function ferry(){
+            return rides.find(r=>!r.lift)
+          }
           export function basis(s,p){
             look(s,false)
             const f=camera.getWorldDirection(v());f.y=0;f.normalize()
@@ -64,6 +68,176 @@ const server = await createServer({
  }
  Object.assign(s,spawn)
  }
+ const verify=(value,message)=>{if(!value)throw Error(message)}
+ const step=(n=1)=>{
+   for(let j=0;j<n;j++){move(.025);clock+=.025}
+ }
+ const place=(x,y,z,yaw=0)=>{
+   Object.assign(s,{x,y,z,yaw})
+   Object.assign(p,{vy:0,air:false,angle:yaw})
+ }
+ const render=()=>{world.draw(s,.025,clock,p);hud()}
+ window.enterBoard=()=>{
+   place(-24.68,72.38,10.9,Math.PI/2)
+   step(18)
+   verify(near()?.[1]==='board','No board '+[s.x,s.y,s.z,p.air,world.floor(s.x,73,s.z)])
+   interact()
+   render()
+ }
+ window.boardStep=()=>{
+   step(32)
+   render()
+   return p.board.cells
+ }
+ window.solve=(route)=>{
+   for(const [rank,dest] of route){
+     boardInput('Digit'+rank)
+     boardCommand(dest)
+     step(32)
+   }
+   render()
+   verify(s.stairs&&!p.board.open&&s.powers===3,'Failed board solve '+p.board.cells)
+   const heights=s.blocks.map(([x,y,z])=>world.floor(x,y+7,z)-y)
+   for(let i=0;i<7;i++)verify(Math.abs(heights[i]-p.board.numbers[i])<.4,'Stone collision mismatch '+heights)
+   const saved=JSON.parse(localStorage.getItem('obsidia-original-v1'))
+   verify(saved.stairs&&saved.powers===3,'Solution missing from save')
+ }
+ window.climb=()=>{
+   const path=[1,2,3,4,5,6,7].map(n=>s.blocks[p.board.numbers.indexOf(n)])
+   path.push([-16.4,80.05,16.9])
+   let prev=s.y
+   const reached=[]
+   step(18)
+   for(const [x,y,z] of path){
+     p.jumpBuffer=.14
+     for(let j=0;j<40;j++){
+       if(Math.hypot(s.x-x,s.z-z)>.09){
+        s.yaw=Math.atan2(x-s.x,z-s.z)
+        keys.add('KeyW')
+       }else keys.clear()
+       step()
+     }
+     keys.clear()
+     reached.push([s.x,s.y,s.z])
+     verify(s.y>prev+.52,'Blocked step '+reached.length+' at '+JSON.stringify(reached))
+     prev=s.y
+   }
+   const saved=JSON.parse(localStorage.getItem('obsidia-original-v1'))
+   verify(saved.tier===1&&saved.y>80,'No checkpoint after stairs')
+   return prev
+ }
+ window.light=()=>{
+   s.powers=2
+   const item=s.items.find(item=>item[0]==='Scroll')
+   place(...item.slice(1))
+   interact()
+   verify(s.scroll&&!ready(s),'Scroll gate')
+   for(const [i,[x,y,z]] of lanterns.entries()){
+     place(x+5.25,52.65,z,-Math.PI/2)
+     render()
+     attack(true)
+     step(35)
+     verify(s.lit[i],'Lantern failed '+JSON.stringify([i,s.lit,s.spell,s.ammo,p.shots.length,s.x,s.y,s.z]))
+   }
+   render()
+   verify(ready(s),'Lantern gate')
+ }
+ window.testRide=()=>{
+   const [x,y,z]=levels[1].props.find(a=>a.name==='elevation_platform').p
+   place(x,world.floor(x,y+1,z),z)
+   const start=s.y
+   step(144)
+   verify(Math.abs(s.y-start-7)<.12,'Lift '+[start,s.y,x,z])
+   verify(p.ride?.lift,'No lift under feet')
+   p.jumpBuffer=.14
+   step(3)
+   verify(!p.ride&&p.air,'Jump stuck on lift')
+   const ride=world.ferry()
+   const pos=ride.group.position
+   place(pos.x,world.floor(pos.x,pos.y+1,pos.z),pos.z)
+   const baseline=localStorage.getItem('obsidia-original-v1')
+   let top=-Infinity
+   for(let j=0;j<320;j++){
+     step()
+     verify(p.ride===ride&&Math.abs(s.x-pos.x)<.01,'Ferry lost rider at '+j)
+     top=Math.max(top,pos.y)
+   }
+   verify(top>ride.path[0][1]+.2,'Ferry follows curved arc')
+   save()
+   verify(baseline===localStorage.getItem('obsidia-original-v1'),'Saved on moving surface')
+   p.jumpBuffer=.14
+   step(4)
+   verify(!p.ride&&p.air,'Ferry retained airborne rider')
+   return [start,s.y]
+ }
+ window.shots=()=>{
+   s.companion=true
+   p.aim=true
+   s.pitch=-.4
+   render()
+   attack(true)
+   verify(p.shots.length===1&&s.ammo===5,'No free shot')
+   step(85)
+   verify(!p.shots.length,'Shot never expired')
+   reload()
+   step(62)
+   verify(s.ammo===6,'Reload')
+   usePower()
+   verify(p.shield>0&&s.mana===3,'Guard')
+   p.aim=false
+ }
+ const duelUntil=(e,stop)=>{
+   for(let j=0;j<1200&&!stop();j++){
+     verify(!dialog,'Unexpected dialog during duel '+dialog)
+     if(s.hp<55&&s.food)heal()
+     if(e.target&&e.wait<.3&&p.power<=0&&s.mana>=3){
+       equip(0)
+       usePower()
+     }
+     if(s.isle===6)equip(1)
+     if(!e.enraged||!stopAtWarning){
+       if(p.attack<=0&&p.reload<=0&&s.ammo)attack(true)
+     }
+     step()
+   }
+   verify(stop(),'Duel stalled '+JSON.stringify([s.hp,e.hp,e.x,e.z,e.round]))
+ }
+ let stopAtWarning=true
+ window.warden=()=>{
+   stopAtWarning=true
+   const e=s.foes[0]
+   place(e.x+5.5,e.y,e.z, -Math.PI/2)
+   s.powers=s.isle===6?3:1
+   equip(s.powers-1)
+   render()
+   attack(true)
+   step(20)
+   verify(e.hp<e.max,'Projectile missed '+[e.hp,s.ammo,p.shots.length])
+   duelUntil(e,()=>e.enraged&&e.target?.follow&&e.wait<.7)
+   verify(e.hp>0&&e.hp<e.max*.5,'Phase trigger')
+   render()
+ }
+ window.cleanse=()=>{
+   const e=s.foes[0]
+   stopAtWarning=false
+   duelUntil(e,()=>e.hp===0)
+   step(60)
+   const [x,y,z]=levels[s.isle-1].props.find(a=>/^(air|fire)_hub/.test(a.name)).p
+   place(x+11.2,world.floor(x+11.2,y+2,z),z,-Math.PI/2)
+   step(3)
+   verify(near()?.[1]==='clean','No ritual '+[s.x,s.y,s.z,JSON.stringify(near())])
+   interact()
+   step(Math.floor(p.ritual.duration*22))
+   render()
+   verify(!s.purified&&p.ritual,'Did not animate')
+ }
+ window.afterRitual=()=>{
+   if(s.isle===3)step(240)
+   verify(!p.ritual&&s.purified&&ready(s),'Ritual did not complete')
+   verify(s.powers===(s.isle===3?2:3),'Power missing')
+   verify(dialog===(s.isle===6?'win':''),'Win state')
+   render()
+ }
  window.interactions=async()=>{
  await start(arrive(1))
  const visit=([x,y,z])=>{Object.assign(s,{x,y,z});move(.02)}
@@ -71,6 +245,7 @@ const server = await createServer({
  if(!s.companion)throw Error('Missing Agathe')
  for(const pos of levels[0].plates)visit(pos)
  if(!ready(s))throw Error('Switches inactive')
+ verify(available(s).length===4&&s.mineral===3,'Mineral progression')
  visit(levels[0].portals[2]);interact()
  }
  `
@@ -127,6 +302,39 @@ try {
     for (let [, y, , floor] of r.surfaces) assert.ok(Math.abs(y - floor) < 2)
     if (process.env.CAPTURE)
       await page.screenshot({ path: '/tmp/isle' + i + '.png' })
+    const capture = async (name) => {
+      if (process.env.CAPTURE)
+        await page.screenshot({ path: '/tmp/' + name + '.png' })
+    }
+    if (i === 1) await page.evaluate(() => window.shots())
+    if (i === 2)
+      console.log('lift', await page.evaluate(() => window.testRide()))
+    if (i === 4) await page.evaluate(() => window.light())
+    if (i === 5) {
+      await page.evaluate(() => window.enterBoard())
+      await page.click('[data-cell="0"]')
+      await page.evaluate(() => window.boardStep())
+      await capture('board')
+      await page.click('[data-cell="24"]')
+      assert.equal((await page.evaluate(() => window.boardStep()))[6], 24)
+      await page.keyboard.press('ArrowRight')
+      assert.equal((await page.evaluate(() => window.boardStep()))[6], 25)
+      await page.keyboard.press('z')
+      assert.equal((await page.evaluate(() => window.boardStep()))[6], 24)
+      await page.keyboard.press('r')
+      await page.evaluate((route) => window.solve(route), solution)
+      await capture('stairs')
+      console.log('Ascent', await page.evaluate(() => window.climb()))
+    }
+    if (i === 3 || i === 6) {
+      await page.evaluate(() => window.warden())
+      await capture('boss' + i)
+      await page.evaluate(() => window.cleanse())
+      await capture('clean' + i)
+      if (i === 6) await page.keyboard.press('Enter')
+      await page.evaluate(() => window.afterRitual())
+      await capture('end' + i)
+    }
   }
   await page.evaluate(() => window.interactions())
   await page.waitForFunction(() =>
@@ -152,6 +360,8 @@ try {
       await img.decode()
       return [img.naturalWidth, img.naturalHeight]
     }, url)
+    if (new URL(url).pathname === '/dawn.jpg')
+      assert.deepEqual([w, h], [6144, 3456])
     assert.ok(
       w >= 4096 && h >= (url.includes('/maps/') ? 4096 : 2048),
       url + ' is ' + w + ' x ' + h,

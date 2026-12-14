@@ -30,14 +30,15 @@ canvas,
   inset: 0;
 }
 #cover {
+  --title-art: url(/dawn.jpg?v=d10ebf82);
   background:
-    linear-gradient(90deg, #06091a59, transparent 58%),
-    linear-gradient(0deg, #0607189c, transparent 15%),
-    url(/dawn.jpg) center/cover;
+    linear-gradient(90deg, #04081466, #04081466 25%, transparent 48%),
+    linear-gradient(0deg, #060718a6, transparent 16%),
+    var(--title-art) 72% 33% / cover;
 }
 #title {
   position: absolute;
-  left: 23%;
+  left: 20%;
   top: 48%;
   transform: translate(-50%, -50%);
   font-size: min(1vw, 1.8vh);
@@ -447,16 +448,37 @@ button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-@media (max-aspect-ratio: 6/5) {
+@media (max-aspect-ratio: 3/2) {
   #cover {
-    background-position: 66% center;
+    background-image:
+      linear-gradient(90deg, #050916db, #0509168c 29%, transparent 56%),
+      linear-gradient(0deg, #060718a6, transparent 16%), var(--title-art);
+  }
+  #title {
+    left: 22%;
+    font-size: 1.1vw;
+  }
+}
+@media (max-aspect-ratio: 1/1) {
+  #cover {
+    background:
+      linear-gradient(transparent 35%, #080c18 54%),
+      var(--title-art) 91% top / auto 56% no-repeat,
+      #080c18;
   }
   #title {
     left: 50%;
-    font-size: min(2.15vw, 1.7vh);
-    background: #080b20ad;
-    padding: 2em 0;
+    top: 69%;
+    font-size: min(2.4vw, 1.08vh);
   }
+  footer {
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: 2vh;
+    white-space: nowrap;
+  }
+}
+@media (max-aspect-ratio: 6/5) {
   main {
     font-size: 12px;
   }
@@ -477,9 +499,6 @@ button:disabled {
 @media (max-height: 550px) {
   footer {
     display: none;
-  }
-  #title {
-    font-size: 1.95vh;
   }
   #stats,
   #quest {
@@ -703,4 +722,331 @@ main {
   #tools {
     zoom: 2;
   }
+}
+/* Journey, crystal attunement and dialogue */
+#quest div {
+  font: 500 15px var(--serif);
+  color: var(--gold);
+  margin: 3px 0;
+}
+.ammo,
+.attune {
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ammo i {
+  width: 9px;
+  height: 12px;
+  clip-path: polygon(50% 0, 100% 60%, 50% 100%, 0 60%);
+  background: #201931bb;
+}
+.ammo i.loaded {
+  background: var(--ore);
+}
+.ammo span {
+  margin-left: 4px;
+}
+.attune {
+  font-weight: bold;
+  text-shadow:
+    0 1px 3px #09071a,
+    0 1px 4px #09071a;
+}
+#voice:not(:empty),
+#cinema section {
+  position: absolute;
+  left: 50%;
+  bottom: 12vh;
+  transform: translateX(-50%);
+  width: min(80%, 42em);
+  text-align: center;
+  padding: 0.75em 1.4em;
+  font: 400 clamp(14px, 1.58vh, 30px)/1.52 Inter;
+  text-shadow: 0 1px 4px #040613;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #080b15bf 13%,
+    #080b15bf 87%,
+    transparent
+  );
+}
+#voice strong,
+#cinema strong,
+details strong {
+  display: block;
+  color: #ffdc95;
+  font: 600 1em var(--serif);
+  letter-spacing: 0.13em;
+  margin-bottom: 0.3em;
+}
+main:has(#voice:not(:empty)) #hint {
+  bottom: calc(12vh + 8.5em);
+}
+#boss small {
+  font-size: 0.92em;
+  display: block;
+  margin-top: 6px;
+  color: #ffe2ae;
+}
+details {
+  text-align: left;
+  margin: 1.2em 0;
+  cursor: pointer;
+}
+summary {
+  font: 500 1em var(--serif);
+  color: var(--gold);
+}
+main.table > div:not(#board),
+main.ritual > div:not(#cinema) {
+  display: none;
+}
+#cinema {
+  inset: 0;
+  background: linear-gradient(
+    #05070c 8%,
+    transparent 8.2%,
+    transparent 80%,
+    #05070c 92%
+  );
+  text-align: center;
+}
+#cinema section {
+  bottom: 7.8vh;
+  background: none;
+  width: min(78%, 42em);
+  font-size: clamp(16px, 2.1vh, 40px);
+  text-shadow:
+    0 2px 6px black,
+    0 0 3px #000;
+}
+#cinema header {
+  color: var(--gold);
+  font: 500 clamp(13px, 1.75vh, 34px)/8vh var(--serif);
+  letter-spacing: 0.23em;
+}
+#cinema small {
+  position: absolute;
+  right: 3vw;
+  bottom: 2vh;
+  font-size: clamp(12px, 1.5vh, 32px);
+}
+/* Orthogonal puzzle controls are projected from the physical board. */
+#board {
+  pointer-events: auto;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    #090e19e0,
+    transparent 32%,
+    transparent 65%,
+    #090e19e0
+  );
+  font-size: clamp(13px, 1.78vh, 36px);
+  text-shadow: 0 2px 4px black;
+}
+#board button[data-cell] {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: var(--cell);
+  height: var(--cell);
+  font-size: 1.6em;
+  color: #f6edd066;
+  text-shadow: inherit;
+}
+#board button[data-cell]:hover {
+  background: #ffde9e33;
+  outline: 1px solid var(--gold);
+}
+#board button[data-cell] span {
+  display: grid;
+  place-items: center;
+  min-width: 55%;
+  height: 55%;
+}
+#board button.piece span {
+  background: #1b1924ef;
+  border: 1px solid #fff0c1;
+  box-shadow:
+    0 3px 13px #000a,
+    inset 0 0 0 3px #151722,
+    inset 0 0 0 4px #ffdb9c6e;
+  border-radius: 50%;
+  color: #fff3dc;
+  font: 600 0.85em var(--serif);
+}
+#board button.goal span {
+  color: #ffdc90;
+  border: 1px dashed currentColor;
+  font: 600 0.83em var(--serif);
+  background: #1217278a;
+}
+#board button.picked span {
+  background: #ffdb91;
+  color: #171423;
+  text-shadow: none;
+}
+#board button.placed span {
+  color: #91ffdb;
+  border-color: #91ffdb;
+}
+#board button.legal {
+  color: #83f8ff;
+  background: #48f7ff33;
+  outline: 1px solid #acfffd99;
+  outline-offset: -3px;
+}
+#board aside,
+#board header {
+  position: absolute;
+  width: 22vw;
+  padding: 1.3em 1.5em;
+  left: 3.2vw;
+  top: 11vh;
+  color: var(--gold);
+  font: 600 1.28em var(--serif);
+  letter-spacing: 0.06em;
+  border-top: 1px solid #ffdb998f;
+  background: linear-gradient(#081223eb, #0c102190);
+}
+#board header b {
+  display: block;
+  color: white;
+  margin-top: 0.5em;
+}
+#board aside {
+  left: auto;
+  right: 3vw;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 1.1em;
+}
+#board small {
+  display: block;
+  font: 400 0.89em/1.58 Inter;
+  letter-spacing: 0;
+  margin: 1.12em 0;
+  color: #fffaef;
+}
+#board aside button {
+  border-top: 1px solid #efd09861;
+  padding: 0.75em 0;
+  width: 100%;
+  font: 400 0.86em Inter;
+  color: #ffeac7;
+}
+@media (max-aspect-ratio: 6/5) {
+  #board header,
+  #board aside {
+    top: auto;
+    bottom: 1vh;
+    left: 2vw;
+    transform: none;
+    width: 96vw;
+    display: flex;
+    gap: 1em;
+    padding: 0.6em;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  #board header {
+    top: 1vh;
+    bottom: auto;
+  }
+  #board header b,
+  #board small {
+    margin: 0;
+  }
+  #board small + small {
+    display: none;
+  }
+  #board aside button {
+    width: auto;
+    padding: 0.45em;
+  }
+}
+@media (max-width: 850px) {
+  #boss:not(:empty) {
+    top: 3vh;
+    bottom: auto;
+    width: 33vw;
+  }
+  #quest,
+  #stats {
+    max-width: 31vw;
+    min-width: 0;
+    padding: 0;
+  }
+  #quest h3,
+  #stats h3 {
+    font-size: 15px;
+  }
+  #quest div {
+    font-size: 12px;
+  }
+  #voice:not(:empty) {
+    bottom: 15vh;
+    font-size: 12px;
+  }
+}
+.minerals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin: 12px 0;
+}
+.minerals button:not(.close) {
+  margin: 0;
+  padding: 9px;
+  text-align: left;
+  justify-content: flex-start;
+  gap: 12px;
+  font: 500 14px var(--serif);
+  color: var(--ore);
+}
+.minerals button[aria-pressed='true'] {
+  border-color: var(--ore);
+  background: #ffffff10;
+}
+.minerals i {
+  width: 15px;
+  height: 24px;
+  flex-shrink: 0;
+  background: linear-gradient(40deg, #11122a, var(--ore) 50%, white);
+  clip-path: polygon(50% 0, 100% 32%, 86% 74%, 50% 100%, 8% 67%, 0 39%);
+}
+.minerals small {
+  display: block;
+  font: 400 12px/1.4 Inter;
+}
+.mineral {
+  font-size: 12px;
+  margin: 8px 0;
+}
+#board .coord {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font: 600 1.1em var(--serif);
+  text-shadow:
+    0 1px 5px #000,
+    0 1px 2px #000;
+}
+#board button[data-cell] span {
+  width: 53%;
+  min-width: 0;
+  height: 53%;
+}
+#boss h3 {
+  font-size: clamp(13px, 1.3vw, 18px);
+}
+#boss:not(:empty) {
+  width: min(36vw, 410px);
+}
+#board button[data-cell] {
+  padding: 0;
 }

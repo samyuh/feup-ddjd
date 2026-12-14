@@ -48,8 +48,22 @@ export function terrain(solid, movers) {
   }
   parts.push(index(fixed))
   if (arches.length) parts.push(index(arches, zero, true))
-  for (const [group, meshes] of groups)
-    if (meshes.length) parts.push(index(meshes, group.position))
+  const platforms = new Map()
+  for (const [group, meshes] of groups) {
+    if (!meshes.length) continue
+    const part = index(meshes, group.position)
+    parts.push(part)
+    platforms.set(group, part)
+  }
+
+  function supports(group, s) {
+    const part = platforms.get(group)
+    if (!part) return false
+    down.origin.set(s.x, s.y + 0.085, s.z).sub(part.offset)
+    return part.tree
+      .raycast(down, DoubleSide, 0, 0.17)
+      .some((hit) => hit.face.normal.y > 0.56)
+  }
 
   function floor(x, y, z, reach = 35) {
     let best = -Infinity
@@ -159,5 +173,17 @@ export function terrain(solid, movers) {
     }
     return Math.min(t, length)
   }
-  return { floor, move, clearance }
+  // Swept segments let a fast shard hit a thin wall before a target behind it.
+  const path = new Ray()
+  function trace(origin, dir, max) {
+    path.direction.copy(dir)
+    let nearest = max
+    for (const { tree, offset } of parts) {
+      path.origin.copy(origin).sub(offset)
+      const hit = tree.raycastFirst(path, DoubleSide, 0.001, nearest)
+      if (hit) nearest = hit.distance
+    }
+    return nearest
+  }
+  return { floor, move, clearance, supports, trace }
 }

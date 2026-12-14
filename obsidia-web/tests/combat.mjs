@@ -5,7 +5,8 @@ export function checkCombat({
   strikeTargets,
   planAttack,
   resolveAttack,
-  cast,
+  loadShot,
+  hitShot,
 }) {
   const player = { angle: 0, focus: 0.6, inv: 0 }
   const enemy = { x: 0, y: 0, z: 2, hp: 100, max: 100 }
@@ -19,6 +20,7 @@ export function checkCombat({
     hp: 100,
     mana: 2,
     spell: 1,
+    ammo: 6,
   }
   for (const motion of ['light_attack', 'medium_attack', 'heavy_attack']) {
     beginMelee(player)
@@ -47,10 +49,26 @@ export function checkCombat({
   planAttack(state, enemy)
   assert.equal(enemy.target.kind, 'meteor')
   assert.equal(enemy.target.extra.length, 2)
-  assert.equal(cast(state, player, enemy, true).critical, true)
+  const shot = loadShot(state, player, true)
+  assert.ok(shot.critical)
+  assert.ok(enemy.target, 'attack continues until the projectile hits')
+  assert.equal(state.ammo, 5)
+  hitShot(state, enemy, shot)
   assert.equal(enemy.target, null)
   assert.ok(enemy.burn > 0)
-  assert.equal(state.mana, 2)
-  state.mana = 0
-  assert.equal(cast(state, player, enemy, false), false)
+  assert.equal(state.mana, 4)
+  state.ammo = 0
+  assert.ok(!loadShot(state, player, false))
+  state.isle = 6
+  enemy.hp = 40
+  enemy.round = 1
+  planAttack(state, enemy)
+  assert.equal(enemy.target.kind, 'gale')
+  assert.ok(enemy.target.follow)
+  player.shield = 3
+  player.inv = 0
+  assert.equal(resolveAttack(state, player, enemy), 'guard')
+  planAttack(state, enemy, true)
+  assert.equal(enemy.target.kind, 'vortex')
+  assert.ok(!enemy.target.follow)
 }

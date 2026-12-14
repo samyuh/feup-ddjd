@@ -1,4 +1,8 @@
 import { atmosphere, daylight } from './atmosphere'
+import { shrine } from './ritual'
+import { shuttle, advance, ease } from './travel'
+import { table, boardLabels } from './table'
+import { isPiece } from './board'
 import { impacts } from './combat'
 import { landscape, surface } from './landscape'
 import * as T from 'three'
@@ -10,7 +14,15 @@ import hero from '../models/mc_animation.fbx?url'
 import pet from '../models/companion_animation.fbx?url'
 import spider from '../models/mobspider_animation_fire.fbx?url'
 import boss from '../models/fire_boss_animation.fbx?url'
-import { levels, colors, agathe, objective, ready } from './campaign'
+import {
+  levels,
+  colors,
+  tint,
+  lanterns,
+  agathe,
+  objective,
+  ready,
+} from './campaign'
 import airSpider from '../models/mobspider_animation_air.fbx?url'
 import airBoss from '../models/air_boss_animation.fbx?url'
 const files = import.meta.glob('../models/{Islands,items}/**/*.fbx', {
@@ -24,6 +36,7 @@ const urls = Object.fromEntries(
 const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(57, 1, 0.045, 1100)
 const renderer = new T.WebGLRenderer({ antialias: false })
+renderer.localClippingEnabled = true
 renderer.shadowMap.enabled = true
 renderer.shadowMap.type = T.PCFShadowMap
 renderer.toneMapping = T.ACESFilmicToneMapping
@@ -141,7 +154,7 @@ function load(url) {
   if (!cache.has(url)) cache.set(url, new FBXLoader(manager).loadAsync(url))
   return cache.get(url)
 }
-let root, player, companion, grass, level
+let root, player, companion, grass, level, boardView, altar, ritual
 let solid = [],
   physics,
   rides = [],
@@ -151,7 +164,8 @@ let solid = [],
   mixers = [],
   gates = [],
   blocks = [],
-  effects = [],
+  lamps = [],
+  skins = [],
   cores = []
 const ray = new T.Raycaster()
 const materials = new Map()
@@ -259,7 +273,8 @@ async function model(
     o.castShadow = o.receiveShadow = true
     if (distant) return
     if (o.name.includes('passage')) gates.push(o)
-    if (/pure_|corrupted_|obsidian$/.test(o.name)) cores.push(o)
+    if (o.name.endsWith('_obsidian')) skins.push(o)
+    if (/^(pure|corrupted)(_|$)/.test(o.name)) cores.push(o)
   })
   root.add(group)
   group.updateMatrixWorld(true)
@@ -334,9 +349,21 @@ async function actor(url, scale, p, paint) {
   let action
   function play(key, speed = 1) {
     const clip = raw.animations.find((c) => c.name.endsWith(key))
-    if (!clip || action?.getClip() === clip) return
+    if (!clip) return
+    if (action?.getClip() === clip) {
+      action.timeScale = speed
+      return
+    }
     action?.fadeOut(0.12)
     action = mixer.clipAction(clip).reset().fadeIn(0.12).play()
+    if (
+      /dying|attack|jump_up|landing|dodge|pickup|hit_react|08_block|meteor|call_minions/.test(
+        key,
+      )
+    ) {
+      action.setLoop(T.LoopOnce, 1)
+      action.clampWhenFinished = true
+    }
     action.timeScale = speed
   }
   play(url === pet ? 'float_slow' : '_idle')
@@ -348,7 +375,7 @@ function collision(group) {
     if (
       !o.isMesh ||
       !o.visible ||
-      /passage|obsidian|pure_|corrupted_/.test(o.name)
+      /passage|obsidian|^(pure|corrupted)(_|$)/.test(o.name)
     )
       return
     solid.push(o)
@@ -356,11 +383,20 @@ function collision(group) {
 }
 function clear() {
   if (!root) return
-  effects.forEach((f) => f.m.material.dispose())
+  bursts.forEach((f) => f.m.material.dispose())
+  bursts.length = 0
+
   root.traverse((o) => {
     o.skeleton?.dispose()
+    if (o.geometry === missileGeometry) o.material.dispose()
     if (o.isSprite) o.material.dispose()
   })
+  ritual?.dispose()
+  ritual = null
+  boardView?.dispose()
+  boardView = altar = null
+  camera.zoom = 1
+  camera.updateProjectionMatrix()
   grass.dispose()
   scene.remove(root)
 }
@@ -377,7 +413,8 @@ export async function build(s) {
   mixers = []
   gates = []
   blocks = []
-  effects = []
+  lamps = []
+  skins = []
   cores = []
   level = levels[s.isle - 1]
   const pos = [s.x, s.y, s.z]
@@ -398,6 +435,7 @@ export async function build(s) {
       s.z + Math.sin(s.yaw) * 1.12,
     )
   glow(a.m, 0x936aca, 0.78)
+  if (s.isle === 5) boardView = table(root, island)
   collision(island)
   solid.push(...grass.colliders)
   // Keep the surrounding island silhouettes at their Unity world offsets.
@@ -426,16 +464,28 @@ export async function build(s) {
       if (path || name === 'elevation_platform') {
         const end = p.slice()
         end[1] += 7
-        rides.push({ group, path: path || [p, end], lift: !path, t: 0 })
+        if (!path) {
+          const base = group.getObjectByName('base')
+          if (base) {
+            root.attach(base)
+            collision(base)
+          }
+        }
+        const ride = shuttle(path || [p, end], !path)
+        group.position.fromArray(ride.path[0])
+        rides.push({ group, ...ride })
       }
-      if (name.startsWith('puzzle') && size === 1)
-        blocks[
-          s.blocks.length
-            ? level.props
-                .filter((b) => b.name.startsWith('puzzle') && b.size === 1)
-                .indexOf(prop)
-            : 0
-        ] = group
+      if (isPiece(prop))
+        blocks[level.props.filter(isPiece).indexOf(prop)] = group
+      if (/^(air|fire)_hub/.test(name)) {
+        altar = group.position.clone()
+        const clip = group.animations.find((a) => a.name.endsWith('01_float'))
+        if (clip) {
+          const mixer = new T.AnimationMixer(group)
+          mixers.push(mixer)
+          mixer.clipAction(clip).play()
+        }
+      }
       if (!name.startsWith('puzzle') || size === 1) collision(group)
     }),
   )
@@ -472,6 +522,23 @@ export async function build(s) {
   )
   root.updateMatrixWorld(true)
   physics = terrain(solid, [...rides.map((r) => r.group), ...blocks])
+  syncBlocks(s)
+  if (altar) ritual = shrine(root, altar, cores, s.isle === 3 ? 1 : 2, physics)
+  material('galena').color.set(tint(s))
+  material('galena').emissive.set(colors[s.spell])
+  if (s.isle === 4) {
+    lamps = lanterns.map((pos) => {
+      const lamp = new T.Group()
+      const crystal = new T.Mesh(lampGeometry, material('galena'))
+      crystal.scale.set(0.52, 0.9, 0.52)
+      const frame = new T.Mesh(lampFrame, material('obsidian'))
+      const light = new T.PointLight(0xff9a52, 0, 5)
+      lamp.add(crystal, frame, light)
+      lamp.position.fromArray(pos)
+      root.add(lamp)
+      return { lamp, crystal, frame, light }
+    })
+  }
   for (const gate of gates) {
     const pos = new T.Box3().setFromObject(gate).getCenter(v())
     gate.userData.next = Object.entries(level.portals).find(
@@ -480,22 +547,34 @@ export async function build(s) {
   }
 }
 export const floor = (x, y, z) => physics.floor(x, y, z)
-export const movePlayer = (s, p, dx, dz, dt) => physics.move(s, p, dx, dz, dt)
-export function platform(s, dt) {
-  for (let ride of rides) {
-    const { path, group, lift } = ride
+function riding(s, p) {
+  return !p.air && rides.find((r) => physics.supports(r.group, s))
+}
+export function movePlayer(s, p, dx, dz, dt) {
+  physics.move(s, p, dx, dz, dt)
+  // Recheck after collision resolution so a landing cannot save a floating checkpoint.
+  p.ride = riding(s, p)
+}
+export function syncBlocks(s) {
+  blocks.forEach((m, i) => {
+    m.position.fromArray(s.blocks[i])
+    m.updateMatrixWorld(true)
+  })
+}
+export function platform(s, dt, p) {
+  p.ride = riding(s, p)
+  if (!p.ride && !p.air) p.driftX = p.driftZ = 0
+  for (const ride of rides) {
+    const { path, group } = ride
+    const on = p.ride === ride
+    advance(ride, dt, on)
     const pos = group.position
-    const on =
-      Math.hypot(pos.x - s.x, pos.z - s.z) < 1.86 &&
-      Math.abs(s.y - pos.y - 0.4) < 0.66
-    ride.t = lift
-      ? T.MathUtils.clamp(ride.t + (on ? 1 : -1) * dt * 0.42, 0, 1)
-      : ride.t + (dt * 2.7) / v(...path[0]).distanceTo(v(...path[1]))
-    const next = v(...path[0]).lerp(
-      v(...path[1]),
-      1 - Math.abs(1 - (ride.t % 2)),
-    )
-    if (on) {
+    const u = ease(ride.t)
+    const next = v(...path[0]).lerp(v(...path[1]), u)
+    next.y += 4 * u * (1 - u) * ride.arch
+    if (on && dt > 0) {
+      p.driftX = (next.x - pos.x) / dt
+      p.driftZ = (next.z - pos.z) / dt
       s.x += next.x - pos.x
       s.z += next.z - pos.z
       s.y += next.y - pos.y
@@ -511,66 +590,179 @@ const warningInk = new T.MeshBasicMaterial({
   opacity: 0.88,
   depthWrite: false,
 })
-const shard = new T.OctahedronGeometry(0.12)
-export function bolt(target, color, from) {
-  const m = new T.Mesh(shard, new T.MeshBasicMaterial({ color }))
-  if (from) m.position.set(from.x, from.y + 1.25, from.z)
-  else m.position.copy(companion.m.position)
+const lampGeometry = new T.OctahedronGeometry(1),
+  lampFrame = new T.TorusGeometry(0.79, 0.055, 8, 36)
+const rippleGeometry = new T.TorusGeometry(1, 0.024, 7, 72)
+const missileGeometry = new T.OctahedronGeometry(0.15)
+const bursts = []
+export function ripple(pos, color, size, duration = 0.42) {
+  const m = new T.Mesh(
+    rippleGeometry,
+    new T.MeshBasicMaterial({
+      color,
+      transparent: true,
+      blending: T.AdditiveBlending,
+      depthWrite: false,
+    }),
+  )
+  m.position.set(pos.x, pos.y + 0.13, pos.z)
+  m.rotation.x = -Math.PI / 2
   root.add(m)
-  effects.push({ m, t: 0.16, target })
+  bursts.push({ m, size, duration, t: 0 })
 }
+function updateRipples(dt) {
+  for (let i = bursts.length - 1; i >= 0; i--) {
+    const f = bursts[i]
+    f.t += dt / f.duration
+    f.m.scale.setScalar(f.size * (1 - (1 - f.t) ** 3))
+    f.m.material.opacity = Math.max(0, 1 - f.t)
+    if (f.t >= 1) {
+      f.m.removeFromParent()
+      f.m.material.dispose()
+      bursts.splice(i, 1)
+    }
+  }
+}
+function targetPoint(e) {
+  return v(e.x, e.y + (e.boss ? 2.12 : 0.9), e.z)
+}
+function traceShot(s, origin, dir, range) {
+  let distance = physics.trace(origin, dir, range),
+    foe = null
+  const path = new T.Ray(origin, dir)
+  if (s.isle === 4 && s.scroll)
+    for (const [i, pos] of lanterns.entries()) {
+      if (s.lit[i]) continue
+      const hit = path.intersectSphere(new T.Sphere(v(...pos), 0.85), v())
+      if (hit && hit.distanceTo(origin) < distance) {
+        distance = hit.distanceTo(origin)
+        foe = { lantern: i }
+      }
+    }
+  for (const e of s.foes) {
+    if (e.hp <= 0) continue
+    const sphere = new T.Sphere(targetPoint(e), e.boss ? 1.96 : 0.78)
+    const hit = path.intersectSphere(sphere, v())
+    if (sphere.containsPoint(origin)) {
+      distance = 0
+      foe = e
+      break
+    }
+    if (hit && hit.distanceTo(origin) < distance) {
+      distance = hit.distanceTo(origin)
+      foe = e
+    }
+  }
+  return { distance, foe }
+}
+export function shoot(s, p, shot, target) {
+  const dir = camera.getWorldDirection(v())
+  const point = target
+    ? targetPoint(target)
+    : camera.position
+        .clone()
+        .addScaledVector(dir, traceShot(s, camera.position, dir, 65).distance)
+  const m = new T.Mesh(
+    missileGeometry,
+    new T.MeshBasicMaterial({
+      color: new T.Color(shot.color).multiplyScalar(5),
+    }),
+  )
+  m.position.copy(companion.m.position)
+  dir.subVectors(point, m.position).normalize()
+  m.lookAt(point)
+  m.scale.set(1, 1, shot.critical ? 4 : 2.4)
+  m.add(new T.PointLight(shot.color, 2, 2))
+  root.add(m)
+  p.shots.push({ m, dir, shot, left: 65 })
+}
+export function fly(s, p, dt, hit) {
+  p.shots = p.shots.filter((f) => {
+    const length = Math.min(f.left, dt * (f.shot.critical ? 47 : 35))
+    const { distance, foe } = traceShot(s, f.m.position, f.dir, length)
+    f.m.position.addScaledVector(f.dir, distance)
+    f.left -= distance
+    if (!foe && distance === length && f.left > 0) return true
+    if (f.left > 0) {
+      ripple(f.m.position, f.shot.color, f.shot.critical ? 1.7 : 0.72, 0.26)
+      hit(f.shot, foe, f.m.position)
+    }
+    f.m.removeFromParent()
+    f.m.material.dispose()
+    return false
+  })
+}
+
 export function canSee(from, to) {
   const start = v(from.x, from.y + 1.1, from.z)
   const delta = v(to.x, to.y + (to.boss ? 2 : 1.1), to.z).sub(start)
-  ray.far = delta.length() - 0.08
-  ray.set(start, delta.normalize())
-  return !ray.intersectObjects(solid, false).length
+  const reach = delta.length() - 0.08
+  return reach <= 0 || physics.trace(start, delta.normalize(), reach) >= reach
 }
 export function aimed(s) {
-  let best = 0.13,
-    chosen
-  for (const e of s.foes) {
-    if (e.hp <= 0 || Math.hypot(s.x - e.x, s.z - e.z) > 32) continue
-    const pt = v(e.x, e.y + (e.boss ? 2.45 : 0.95), e.z).project(camera)
-    const error = Math.hypot(pt.x * camera.aspect, pt.y) / (e.boss ? 1.8 : 1)
-    if (pt.z < 1 && pt.z > 0 && error < best && canSee(s, e)) {
-      chosen = e
-      best = error
-    }
-  }
-  return chosen
+  return traceShot(s, camera.position, camera.getWorldDirection(v()), 65).foe
 }
-function telegraph(actor) {
+const overhead = new T.IcosahedronGeometry(0.55, 0)
+const winds = new T.TorusGeometry(1, 0.025, 6, 40, Math.PI * 1.42)
+const iceInk = new T.MeshBasicMaterial({
+  color: 0x75edff,
+  transparent: true,
+  opacity: 0.94,
+  depthWrite: false,
+})
+const magma = new T.MeshStandardMaterial({
+  color: 0x5b2015,
+  flatShading: true,
+  emissive: 0xff4a11,
+  emissiveIntensity: 1.75,
+})
+function telegraph(actor, s) {
   const { e } = actor
-  if (actor.warning && (!e.target || e.hp <= 0)) {
+  if (actor.warning && (actor.marked !== e.target || e.hp <= 0)) {
     root.remove(actor.warning)
     actor.warning = null
   }
   if (!e.target || e.hp <= 0) return
+  const fire = s.isle < 4
   if (!actor.warning) {
+    actor.marked = e.target
     actor.warning = new T.Group()
+    const ink = fire ? warningInk : iceInk
     for (const point of impacts(e.target)) {
-      const outline = new T.Mesh(ring, warningInk)
-      outline.position.set(point.x, point.y + 0.1, point.z)
+      const outline = new T.Mesh(ring, ink)
+      outline.position.set(point.x, point.y + 0.11, point.z)
       outline.rotation.x = -Math.PI / 2
       outline.scale.setScalar(point.r)
-      outline.add(new T.Mesh(ring, warningInk))
+      outline.add(new T.Mesh(ring, ink))
+      if (e.boss) {
+        const trail = new T.Mesh(fire ? overhead : winds, fire ? magma : iceInk)
+        outline.add(trail)
+      }
       actor.warning.add(outline)
     }
     root.add(actor.warning)
   }
-  const progress = 1 - e.wait / (e.target.duration || 1.05)
-  for (const marker of actor.warning.children)
-    marker.children[0].scale.setScalar(0.1 + 0.9 * progress)
+  const progress = 1 - e.wait / e.target.duration
+  for (const marker of actor.warning.children) {
+    marker.children[0].scale.setScalar(0.08 + 0.92 * progress)
+    const trail = marker.children[1]
+    if (!trail) continue
+    trail.rotation.z = progress * 10
+    trail.position.z = fire ? 5 * (1 - progress ** 2) : 1.5 * (1 - progress)
+    if (fire) {
+      trail.rotation.x = progress * 4
+      trail.scale.setScalar(0.5)
+    } else trail.scale.setScalar(0.44 + 0.56 * progress)
+  }
 }
-function look(s, aim) {
-  const pivot = v(s.x, s.y + 1.42, s.z)
+function look(s, aim, battle = 0) {
+  const pivot = v(s.x, s.y + 1.42 + battle * 0.48, s.z)
   const dir = v(Math.sin(s.yaw), 0, Math.cos(s.yaw))
   const back = dir.multiplyScalar(-Math.cos(s.pitch))
   back.y = Math.sin(s.pitch)
   const right = v(-Math.cos(s.yaw), 0, Math.sin(s.yaw))
   const delta = back
-    .multiplyScalar(aim ? 2.45 : 4.7)
+    .multiplyScalar(aim ? 2.45 : 4.7 + battle * 1.35)
     .addScaledVector(right, aim ? 0.66 : 0.43)
   ray.set(pivot, delta.clone().normalize())
   ray.far = delta.length()
@@ -592,6 +784,8 @@ function look(s, aim) {
     if (mesh.name.includes('portal')) mesh.visible = !occludes(mesh)
   for (const gate of gates)
     if (gate.visible && occludes(gate)) gate.visible = false
+  for (const skin of skins)
+    skin.visible = !s.purified && !ray.intersectObject(skin, false).length
   camera.position.copy(pivot).add(delta)
   // The shoulder offset must not reverse the camera when it retracts against a wall.
   camera.lookAt(
@@ -624,25 +818,78 @@ function lighting(s) {
   sun.position.copy(sun.target.position).addScaledVector(daylight, 56)
 }
 export function draw(s, dt, t, p) {
+  const combat = s.foes.some((e) => e.hp > 0 && e.engaged && e.boss)
+  const desiredFov = p.aim ? 48 : combat && !p.ritual ? 66 : 57
+  const gap = desiredFov - camera.fov
+  if (Math.abs(gap) > 0.01) {
+    camera.fov += gap * (1 - Math.exp(-dt * 6))
+    camera.updateProjectionMatrix()
+  }
   lighting(s)
+  updateRipples(dt)
 
   for (const mix of mixers) mix.update(dt)
   player.m.position.set(s.x, s.y, s.z)
   // The FBX walk cycle and attack reach face local -Z.
-  player.m.rotation.y = p.angle + Math.PI
-  player.play(
-    p.dash > 0
+  const heading = p.angle + Math.PI - player.m.rotation.y
+  player.m.rotation.y +=
+    Math.atan2(Math.sin(heading), Math.cos(heading)) *
+    (p.dash > 0 || p.attack > 0 || !p.shown ? 1 : 1 - Math.exp(-dt * 20))
+  p.shown = true
+  const motion = p.ritual
+    ? '14_regen'
+    : p.dash > 0
       ? '_dodge'
       : p.attack > 0
         ? p.motion
-        : p.air
-          ? '05_falling'
-          : p.run
-            ? '_run'
-            : p.walk
-              ? '_walk'
-              : '18_idle',
-    p.dash > 0 ? 3.5 : p.attack > 0 ? 2 : p.run ? 1.35 : 1,
+        : p.hurt > 0
+          ? 'hit_react'
+          : p.air
+            ? p.vy > 0
+              ? '04_jump_up'
+              : '05_falling'
+            : p.heal > 0
+              ? '15_heal'
+              : p.pickup > 0
+                ? '12_pickup'
+                : p.run
+                  ? '_run'
+                  : p.walk
+                    ? '_walk'
+                    : p.landing > 0
+                      ? '06_landing'
+                      : p.aim || p.shield > 0
+                        ? '08_block'
+                        : s.foes.some((e) => e.hp > 0 && e.engaged)
+                          ? '18_idle_combat'
+                          : '18_idle'
+  player.play(
+    motion,
+    p.ritual
+      ? 0.75
+      : p.dash > 0
+        ? 2.45
+        : p.attack > 0
+          ? [3.18, 4.4, 3.3][p.combo]
+          : p.hurt > 0
+            ? 3
+            : p.pickup > 0
+              ? 4
+              : p.heal > 0
+                ? 1.87
+                : p.run
+                  ? 1.35
+                  : 1,
+  )
+  companion.play(
+    p.ritual
+      ? '05_tornado'
+      : p.channel > 0
+        ? ['03_obsidian', '04_fire', '05_tornado'][s.spell]
+        : p.run || p.aim
+          ? '02_float_fast'
+          : '01_float_slow',
+    p.channel > 0 ? 2.2 : 1,
   )
   if (s.companion) {
     const to = v(
@@ -651,6 +898,8 @@ export function draw(s, dt, t, p) {
       s.z + Math.sin(s.yaw) * 1.12,
     )
     const origin = v(s.x, s.y + 1.35, s.z)
+    if (companion.m.position.distanceTo(origin) > 4)
+      companion.m.position.copy(to)
     const travel = companion.m.position
       .clone()
       .lerp(to, Math.min(1, dt * 6))
@@ -660,29 +909,50 @@ export function draw(s, dt, t, p) {
     companion.m.rotation.y = s.yaw + Math.PI + Math.sin(t) * 0.5
   } else companion.m.position.y = agathe[1] + Math.sin(t * 2) * 0.12
   grass.update(t, s)
-  material('galena').color.set(colors[s.spell])
-  material('galena').emissive.set(colors[s.spell])
-  material('agate').color.set(colors[s.spell])
+  const ore = material('galena')
+  const hue = new T.Color(colors[s.spell])
+  ore.color.lerp(new T.Color(tint(s)), 1 - Math.exp(-dt * 6))
+  ore.emissive.lerp(hue, 1 - Math.exp(-dt * 13))
+  ore.emissiveIntensity =
+    2.4 +
+    (p.tuning > 0 ? 4 * Math.sin((Math.PI * p.tuning) / 0.56) : 0) +
+    (p.shield > 0 ? 1.4 : 0)
+  material('agate').color.copy(hue)
   switches.forEach((g, i) =>
     g.traverse((m) => {
       if (m.isMesh && m.name === 'top' && s.pads[i])
         m.material = material('active_crystal')
     }),
   )
-  blocks.forEach((m, i) => {
-    m.position.fromArray(s.blocks[i])
-    m.updateMatrixWorld(true)
-  })
   for (const m of gates)
     m.visible = !!m.userData.next && (+m.userData.next < s.isle || ready(s))
-  for (const m of cores)
-    m.visible = m.name.startsWith('pure_') ? s.purified : !s.purified
   for (const { m, item } of items) {
     m.visible = s.items.includes(item)
     m.rotation.y = t
     m.position.y = item[2] + 0.3 + 0.12 * Math.sin(t * 2)
   }
-  look(s, p.aim)
+  lamps.forEach(({ lamp, crystal, frame, light }, i) => {
+    lamp.visible = s.scroll
+    frame.rotation.y = (i ? -0.72 : 0.72) + Math.sin(t * 0.6) * 0.23
+    crystal.rotation.y = t
+    crystal.position.y = Math.sin(t * 2) * 0.11
+    crystal.material = material(s.lit[i] ? 'fire_emission' : 'switch_emission')
+    light.intensity = s.lit[i] ? 17 : 2
+  })
+  const widen = combat && !p.aim && !p.ritual ? 1 : 0
+  p.battleView ??= 0
+  p.battleView += (widen - p.battleView) * (1 - Math.exp(-dt * 5))
+  look(s, p.aim, p.battleView)
+  if (boardView) {
+    boardView.view(camera, p.board)
+    for (const ride of rides) ride.group.visible = !p.board.open
+    if (p.board.open) {
+      player.m.visible = companion.m.visible = false
+      boardLabels(document.querySelector('#board'), camera, p.board, s.blocks)
+    } else companion.m.visible = true
+  }
+  if (p.ritual) for (const skin of skins) skin.visible = false
+  ritual?.animate(s, p, camera, player, companion)
   shade(player, s.x, p.air ? floor(s.x, s.y, s.z) : s.y, s.z)
   const orb = companion.m.position
   shade(companion, orb.x, floor(orb.x, orb.y, orb.z), orb.z)
@@ -697,35 +967,58 @@ export function draw(s, dt, t, p) {
   let labels = ''
   for (const actor of foes) {
     const { e, m, play } = actor
-    telegraph(actor)
+    telegraph(actor, s)
     m.visible = e.hp > 0 || e.death > 0
     shade(actor, e.x, e.y, e.z)
     if (!m.visible) continue
     m.position.set(e.x, e.y, e.z)
-    m.rotation.y = Math.atan2(s.x - e.x, s.z - e.z)
-    const preparing = e.target && e.wait > 0.25
+    const facing = e.target ? e.heading : Math.atan2(s.x - e.x, s.z - e.z)
+    const turn = facing - m.rotation.y
+    if (e.hp > 0)
+      m.rotation.y +=
+        Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 7))
     const action =
       e.hp <= 0
         ? '_dying'
         : e.stun > 0
-          ? '_idle'
-          : e.flash > 0
-            ? e.boss
-              ? 'hit_react'
-              : 'attack_react'
-            : preparing
-              ? e.boss
-                ? 'attack_heavy'
-                : 'attack_light'
-              : e.engaged
-                ? '_run'
-                : '_idle'
-    play(action, preparing ? 1 / (e.target.duration || 1) : 1)
-    m.rotation.x = e.target
-      ? -0.22 * (1 - e.wait / (e.target.duration || 1))
+          ? e.boss
+            ? 'hit_react'
+            : 'attack_react'
+          : e.roar > 0
+            ? 'call_minions'
+            : e.target
+              ? {
+                  slam: 'attack_heavy',
+                  bite: 'attack_light',
+                  gale: 'attack_medium',
+                  meteor: 'meteor_shower',
+                  vortex: 'call_minions',
+                  quake: 'attack_heavy',
+                }[e.target.kind]
+              : e.moving
+                ? e.boss && !e.enraged
+                  ? 'walk_cycle'
+                  : '_run'
+                : e.engaged
+                  ? '_idle_combat'
+                  : '_idle'
+    play(
+      action,
+      e.target
+        ? (e.target.kind === 'meteor' ? 2.3 : 1.25) / e.target.duration
+        : e.roar > 0
+          ? 1.35
+          : 1,
+    )
+    const lean = e.target
+      ? -0.13 * Math.sin((Math.PI * e.wait) / e.target.duration)
       : e.stun > 0
-        ? 0.25
+        ? 0.23
         : 0
+    m.rotation.x += (lean - m.rotation.x) * (1 - Math.exp(-dt * 11))
+    m.scale.setScalar(
+      (e.boss ? 0.016 : 0.009) * (1 + (0.045 * (e.flash || 0)) / 0.13),
+    )
     if (e.hp <= 0) continue
     if (e.engaged && !e.boss) {
       const a = v(e.x, e.y + (e.boss ? 5 : 1.9), e.z).project(camera)
@@ -743,7 +1036,7 @@ export function draw(s, dt, t, p) {
   const [, target] = objective(s)
   if (target && !p.aim && !s.foes.some((e) => e.hp > 0 && e.engaged)) {
     const a = v(...target)
-    a.y += 1.38
+    a.y += s.isle === 4 && s.scroll && !s.lit.every(Boolean) ? 1.05 : 1.38
     a.project(camera)
     const x =
       a.z > 1 ? (a.x > 0 ? 5 : 95) : T.MathUtils.clamp(50 * (1 + a.x), 5, 95)
@@ -758,19 +1051,5 @@ export function draw(s, dt, t, p) {
       ' m</span>'
   }
   document.querySelector('#markers').innerHTML = labels
-  effects = effects.filter((f) => {
-    f.t -= dt
-    if (f.t <= 0) {
-      root.remove(f.m)
-      f.m.material.dispose()
-      return false
-    }
-    f.m.position.lerp(
-      v(f.target.x, f.target.y + (f.target.boss ? 2 : 1), f.target.z),
-      Math.min(1, dt / f.t),
-    )
-
-    return true
-  })
   render(scene)
 }

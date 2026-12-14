@@ -1,10 +1,25 @@
 import {
+  boardState,
+  stepBoard,
+  slide,
+  rewind,
+  reset,
+  deck,
+  center,
+  progress,
+} from './board'
+import { chapters, lines, narrate, voice, wardens } from './story'
+import {
   beginMelee,
   strikeTargets,
   planAttack,
   resolveAttack,
   damage,
-  cast,
+  loadShot,
+  hitShot,
+  attacks,
+  powers,
+  impacts,
 } from './combat'
 import './style.css'
 import {
@@ -27,9 +42,12 @@ import {
 } from 'lucide'
 import {
   levels,
+  minerals,
+  available,
+  tint,
+  lanterns,
   spells,
   colors,
-  spellCost,
   unlocked,
   agathe,
   arrive,
@@ -80,9 +98,11 @@ function audio() {
   if (!music.volume) music.pause()
   else music.play().catch(() => {})
 }
-function play(name = 'briNote1_1') {
+function play(name = 'briNote1_1', rate = 1) {
   if (prefs.mute) return
   let a = sound(name)
+  a.preservesPitch = false
+  a.playbackRate = rate
   a.volume = prefs.effects / 100
   a.play().catch(() => {})
 }
@@ -97,6 +117,7 @@ let s,
   toastTimer,
   focusSpell = 0
 const active = () => s && !dialog
+const playing = () => active() && !p.board?.open && !p.ritual
 const menu = () => [...document.querySelectorAll('nav button')]
 function select(i) {
   choice = (i + menu().length) % menu().length
@@ -137,7 +158,10 @@ function modal(id, label, title, content, returnTo = '') {
   dialog = id
   back = returnTo
   keys.clear()
-  if (p) p.aim = false
+  if (p) {
+    p.aim = false
+    p.focus = 0
+  }
   $('#overlay').hidden = false
   $('article').innerHTML =
     (['loading', 'death', 'win', 'lesson'].includes(id)
@@ -158,7 +182,10 @@ function hide() {
   dialog = ''
   $('#overlay').hidden = true
   keys.clear()
-  if (p) p.aim = false
+  if (p) {
+    p.aim = false
+    p.focus = 0
+  }
 }
 function toast(text) {
   clearTimeout(toastTimer)
@@ -166,6 +193,12 @@ function toast(text) {
   toastTimer = setTimeout(() => ($('#toast').textContent = ''), 2400)
 }
 function save() {
+  if (p?.ritual || s.hp <= 0) return
+  if (p.board?.slide || p.ride || p.air) {
+    p.pendingSave = true
+    return
+  }
+  p.pendingSave = false
   localStorage.setItem(cache, JSON.stringify(s))
 }
 function settings() {
@@ -227,7 +260,7 @@ function wheel() {
             icon(glyph[i]) +
             a +
             '<small>' +
-            (i >= unlocked(s) ? 'Isle ' + i * 3 : spellCost(s, i) + ' mana') +
+            (i >= unlocked(s) ? 'Isle ' + [1, 3, 5][i] : powers[i]) +
             '</small></button>',
         )
         .join('') +
@@ -302,8 +335,12 @@ function act(a) {
   if (a === 'wheel') wheel()
   if (a === 'heal') heal()
   if (a === 'journal') journal()
+  if (a.startsWith('mineral')) {
+    changeMineral(+a.at(-1))
+    journal()
+  }
   if (a.startsWith('spell')) {
-    s.spell = +a.at(-1)
+    equip(+a.at(-1))
     hide()
   }
 }
@@ -321,7 +358,9 @@ function pause() {
       btn('settings', 'Settings') +
       btn(
         'home',
-        p.air ? 'Return to title · last checkpoint' : 'Save & return to title',
+        p.air || p.ride || p.board?.slide || p.ritual
+          ? 'Return to title · last checkpoint'
+          : 'Save & return to title',
       ),
   )
 }
@@ -340,11 +379,18 @@ function guide() {
       ['Cast', 'Right + left click or F'],
       ['Select spell', 'Tab or 1–3'],
       ['Inventory / pause', 'I / Esc'],
-      ['Reset puzzle', 'R'],
+      ['Reload Agathe', 'R'],
+      ['Elemental power', 'C · 3 mana'],
+      ['Cycle elements', 'Mouse wheel'],
+      ['Change mineral', 'X or inventory'],
+      ['Inspect board', 'E · near stones'],
+      ['Move stone', 'Select and click, or 1–7 and arrows'],
+      ['Undo / reset board', 'Z / R'],
+      ['Next line / skip ritual', 'Enter'],
     ]
       .map(([k, v]) => '<div class="row">' + k + '<kbd>' + v + '</kbd></div>')
       .join('') +
-      '<h3>Combat</h3><p>Click three times in rhythm to finish with a heavy strike and recover mana. Dodge with V just before impact to empower your next strike. Hold right click over a foe until the reticle closes, then left click to interrupt its attack. F casts quickly at the nearest visible foe.</p>' +
+      '<h3>Combat</h3><p>Click three times in rhythm to finish with a heavy strike and recover mana. Dodge with V just before impact to empower your next strike. Hold right click over a foe until the reticle closes, then left click to interrupt its attack. F shoots at the nearest visible foe or straight ahead. Aim anywhere with right click. R reloads six shards. A perfect dodge refills the magazine.</p><h3>Elemental powers</h3><p>C spends three mana. Stoneguard absorbs the next hit and primes a counter. Sunburst ignites nearby foes. Sky vault launches you upward, even in midair.</p><p>Charged shots and Air stagger foes. Wardens briefly resist further interrupts. Watch for the second impact below half health.</p>' +
       '<p>Follow the gold diamond to Agathe. Step on the switches to awaken the portal. Use the lifts and moving platforms to reach higher ground. Press E at a save hub to rest.</p>' +
       btn('back', 'Return', 'primary'),
     s ? 'pause' : '',
@@ -368,19 +414,77 @@ function journal() {
         ? '<p>Elemental scroll · Fire burns air creatures. Air disrupts fire creatures.</p>'
         : '') +
       btn('heal', 'Use mushroom') +
+      '<h3>Minerals · X</h3><div class="minerals">' +
+      minerals
+        .map((m, i) => {
+          const has = available(s).includes(i)
+          return (
+            '<button data-act="mineral' +
+            i +
+            '" aria-pressed="' +
+            (s.mineral === i) +
+            '" style="--ore:' +
+            m.color +
+            '" ' +
+            (has ? '' : 'disabled') +
+            '><i></i><span>' +
+            m.name +
+            '<small>' +
+            (has ? m.perk : 'Isle 1 · Switch ' + i) +
+            '</small></span></button>'
+          )
+        })
+        .join('') +
+      '</div>' +
+      '<details><summary>Memories · ' +
+      s.memories.length +
+      '</summary>' +
+      s.memories
+        .flatMap((key) => lines[key] ?? [])
+        .map(
+          ([name, line]) => '<p><strong>' + name + '</strong> ' + line + '</p>',
+        )
+        .join('') +
+      '</details>' +
       btn('back', 'Return', 'primary'),
   )
 }
 async function start(state) {
   modal('loading', 'Obsidia', 'Isle ' + state.isle, '')
   s = state
+  s.memories ??= []
+  s.ammo ??= 6
+  s.mineral ??= 0
+  s.lit ??= [false, false]
+  if (s.isle >= 4 && s.powers < 2) s.powers = 2
+  if (s.isle === 6) s.powers = 3
+  const board = s.isle === 5 ? boardState(levels[4], s) : null
+  if (board) {
+    s.stairs = progress(board) === 7
+    if (s.stairs) s.powers = 3
+  }
   clearTimeout(toastTimer)
   $('#toast').textContent = ''
+  $('#feedback').textContent = ''
   try {
     world = await import('./world.js')
     world.resolution(prefs.ultra)
     await world.build(s)
     p = {
+      board,
+      driftX: 0,
+      driftZ: 0,
+      lines: [],
+      speech: 0,
+      shots: [],
+      reload: 0,
+      shield: 0,
+      power: 0,
+      hurt: 0,
+      heal: 0,
+      landing: 0,
+      pickup: 0,
+      channel: 0,
       angle: s.yaw,
       vy: 0,
       attack: 0,
@@ -393,9 +497,10 @@ async function start(state) {
       counter: 0,
       grace: 0.1,
       jumpBuffer: 0,
-      pet: 1,
+      tuning: 0,
       aim: false,
     }
+    narrate(s, p, s.isle)
     const ground = world.floor(s.x, s.y, s.z)
     if (ground > 35) s.y = ground
     else {
@@ -421,7 +526,146 @@ async function start(state) {
     )
   }
 }
+function atTable() {
+  return (
+    p.board &&
+    !p.air &&
+    Math.abs(s.y - deck) < 2.4 &&
+    distance(s, center) < 10.3
+  )
+}
+function tableMode(open) {
+  const b = p.board
+  if (b.slide) return
+  b.open = open
+  b.selected = -1
+  p.walk = p.aim = p.queued = false
+  p.attack = p.impact = p.dash = p.jumpBuffer = 0
+  keys.clear()
+  if (open) {
+    document.exitPointerLock?.()
+    // The west lip is clear of every movable column.
+    if (Math.abs(s.x - center[0]) < 5.55 && Math.abs(s.z - center[2]) < 5.55) {
+      s.x = -24.65
+      s.z = 10.9
+      s.y = deck
+      s.yaw = p.angle = Math.PI / 2
+    }
+  }
+  hud()
+}
+function boardCommand(cmd) {
+  const b = p.board
+  if (b.slide) return
+  if (cmd === 'exit') tableMode(false)
+  if (cmd === 'undo') rewind(b)
+  if (cmd === 'reset') {
+    reset(b, s)
+    world.syncBlocks(s)
+    save()
+  }
+  if (typeof cmd === 'number') {
+    const i = b.cells.indexOf(cmd)
+    if (i >= 0) {
+      b.selected = i
+      play()
+    } else if (slide(b, b.selected, cmd)) play()
+  }
+}
+$('#board').onclick = (event) => {
+  const d = event.target.closest('button')?.dataset
+  if (!active() || !p.board?.open || !d) return
+  boardCommand(d.board ?? +d.cell)
+}
+function boardInput(k) {
+  const b = p.board
+  if (k === 'KeyE' || k === 'Escape') boardCommand('exit')
+  if (k === 'KeyR') boardCommand('reset')
+  if (k === 'KeyZ') boardCommand('undo')
+  if (/^Digit[1-7]$/.test(k))
+    boardCommand(b.cells[b.numbers.indexOf(+k.at(-1))])
+  const offset = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -6, ArrowDown: 6 }[k]
+  if (offset && b.selected >= 0)
+    slide(b, b.selected, b.cells[b.selected] + offset)
+}
+function updateBoard(dt) {
+  const b = p.board
+  if (!b?.slide) return
+  const rank = b.numbers[b.slide.i]
+  const landed = stepBoard(b, s, dt)
+  world.syncBlocks(s)
+  if (!landed) return
+  play('briNote4_1', 2 ** ((rank - 4) / 12))
+  if (s.stairs) {
+    s.powers = 3
+    narrate(s, p, 'stairs')
+    if (b.open) tableMode(false)
+    s.x = -24.65
+    s.z = 10.9
+    s.y = deck
+    p.vy = 0
+    s.yaw = p.angle = Math.PI / 2
+    s.pitch = -0.14
+    toast('Air awakened · Press 3, then C to vault')
+  }
+  save()
+}
+function pushStone() {
+  if (!atTable() || s.stairs) return
+  const b = p.board
+  for (const [i, [x, , z]] of s.blocks.entries()) {
+    const dx = x - s.x,
+      dz = z - s.z
+    if (
+      Math.hypot(dx, dz) > 2.24 ||
+      dx * Math.sin(p.angle) + dz * Math.cos(p.angle) < 0.75
+    )
+      continue
+    const offset =
+      Math.abs(dx) > Math.abs(dz) ? Math.sign(dx) : Math.sign(dz) * 6
+    if (!slide(b, i, b.cells[i] + offset))
+      toast('Blocked · E to inspect the board')
+    return
+  }
+}
+function beginRitual() {
+  const key = s.isle === 3 ? 'fire' : 'air'
+  p.ritual = { key, t: 0, duration: lines[key].length * 4 }
+  p.walk = p.aim = p.queued = false
+  p.attack = p.dash = p.impact = p.jumpBuffer = 0
+  p.lines.length = 0
+  p.caption = null
+  keys.clear()
+  document.exitPointerLock?.()
+  play('galena_heal')
+}
+function finishRitual() {
+  const key = p.ritual.key
+  if (!s.memories.includes(key)) s.memories.push(key)
+  p.ritual = null
+  p.reload = 0
+  s.purified = true
+  s.hp = 100
+  s.mana = s.ammo = 6
+  s.powers = Math.max(s.powers, s.isle === 6 ? 3 : 2)
+  equip(s.isle === 6 ? 2 : 1)
+  save()
+  hud()
+  if (s.isle === 6) {
+    world.draw(s, 0, clock, p)
+    modal(
+      'win',
+      'Epilogue · The seventh chime',
+      'The next minute',
+      '<p>The foundry bell rings. On six islands, people finish the breath they began years ago. Galena folds the map along her father’s creases. On the back she draws a seventh step.</p><p>Agathe taps twice. Galena taps back.</p>' +
+        btn('back', 'Explore the isles', 'primary') +
+        btn('home', 'Return to title'),
+    )
+  } else toast('Fire awakened · C to cast Sunburst')
+}
+
 function near() {
+  if (atTable() && !s.stairs) return ['Inspect the Seven Steps', 'board']
   const l = levels[s.isle - 1]
   if (!s.companion && distance(s, agathe) < 3.3)
     return ['Reunite with Agathe', 'join']
@@ -431,7 +675,7 @@ function near() {
   }
   if (
     [3, 6].includes(s.isle) &&
-    s.foes.every((e) => e.hp <= 0) &&
+    s.foes.every((e) => e.hp <= 0 && !(e.death > 0)) &&
     !s.purified &&
     distance(s, l.props.find((a) => /^(air|fire)_hub/.test(a.name)).p) < 12
   )
@@ -439,53 +683,55 @@ function near() {
   for (const item of s.items)
     if (distance(s, item.slice(1)) < 2.8)
       return ['Take ' + item[0], 'item', item]
-  if (l.save && distance(s, l.save) < 3) return ['Rest & save', 'save']
+  if (
+    l.save &&
+    distance(s, l.save) < 3 &&
+    !s.foes.some((e) => e.engaged && e.hp > 0 && dist(e) < 14)
+  )
+    return ['Rest & save', 'save']
 }
 function interact() {
   const [label, action, arg] = near() || []
   if (!label) return
   play('briNote4_1')
+  if (action === 'board') tableMode(true)
   if (action === 'join') {
+    narrate(s, p, 'join')
+    p.knock = 0.26
     s.companion = true
     s.items = s.items.filter((i) => i[0] !== 'Map')
-    toast('Agathe found the map · Activate the floor switches')
+    toast('Agathe joined · F to shoot · C to guard')
+    save()
   }
   if (action === 'portal') {
     start(arrive(arg, s))
     return
   }
   if (action === 'item') {
+    p.pickup = 0.48
     s.items.splice(s.items.indexOf(arg), 1)
     if (arg[0] === 'Health') s.food++
-    if (arg[0] === 'Crystal') s.mana = 6
+    if (arg[0] === 'Crystal') {
+      s.mana = s.ammo = 6
+      p.reload = 0
+    }
     if (arg[0] === 'Scroll') {
       s.scroll = true
+      narrate(s, p, 'scroll')
+      equip(1)
+      save()
       toast('Elemental scroll · Press I to read')
     }
   }
   if (action === 'save') {
+    if (p.air || p.ride) return
     s.hp = 100
-    s.mana = 6
+    p.reload = 0
+    s.mana = s.ammo = 6
     save()
     toast('Checkpoint saved')
   }
-  if (action === 'clean') {
-    s.purified = true
-    s.powers = s.isle === 6 ? 3 : 2
-    s.spell = s.powers - 1
-    save()
-    if (s.isle === 6) {
-      world.draw(s, 0, clock, p)
-      modal(
-        'win',
-        'Obsidia',
-        'The isles are free',
-        '<p>Air unlocked. Both crystals are pure.</p>' +
-          btn('back', 'Explore the isles', 'primary') +
-          btn('home', 'Return to title'),
-      )
-    } else toast('Fire unlocked · The portal is open')
-  }
+  if (action === 'clean' && !p.air) beginRitual()
 }
 function heal() {
   if (!s.food || s.hp >= 100) {
@@ -493,7 +739,8 @@ function heal() {
     return
   }
   s.food--
-  s.hp = Math.min(100, s.hp + 45)
+  p.heal = 0.74
+  s.hp = Math.min(100, s.hp + (s.mineral === 2 ? 65 : 45))
   play('galena_heal')
   if (dialog === 'journal') journal()
 }
@@ -502,6 +749,107 @@ const closest = (range = Infinity) =>
   s.foes
     .filter((e) => e.hp > 0 && dist(e) < range && world.canSee(s, e))
     .sort((a, b) => dist(a) - dist(b))[0]
+function changeMineral(i) {
+  if (!available(s).includes(i)) return
+  s.mineral = i
+  p.tuning = 0.56
+  world.ripple(s, tint(s), 2.1)
+  play('briNote4_1', 0.84 + i * 0.12)
+  feedback(minerals[i].name)
+}
+function equip(i) {
+  if (!s.companion || i < 0 || i >= s.powers || s.spell === i) return
+  s.spell = i
+  p.tuning = 0.56
+  world.ripple(s, colors[i], 1.85)
+  play('briNote4_1', 0.84 + i * 0.18)
+}
+window.onwheel = (e) => {
+  if (!playing() || !s.companion || s.powers < 2) return
+  e.preventDefault()
+  if (p.tuning > 0.35) return
+  equip((s.spell + Math.sign(e.deltaY) + s.powers) % s.powers)
+}
+function reload() {
+  if (!s.companion || s.ammo === 6 || p.reload > 0) return
+  p.reload = s.mineral === 3 ? 1 : 1.48
+  play('briNote1_1', 0.75)
+}
+function updateShots(dt) {
+  if (p.reload > 0) {
+    p.reload -= dt
+    if (p.reload <= 0) {
+      s.ammo = 6
+      play('briNote4_1')
+    }
+  } else if (!s.ammo) reload()
+  world.fly(s, p, dt, (shot, foe, pos) => {
+    if (foe?.lantern !== undefined) {
+      const n = foe.lantern
+      if (shot.spell !== 1) {
+        toast('Press 2 to channel Fire')
+        return
+      }
+      s.lit[n] = true
+      play('briNote4_1', s.lit.every(Boolean) ? 1.2 : 0.95)
+      world.ripple(pos, colors[1], 3)
+      narrate(s, p, s.lit.every(Boolean) ? 'light' : 'wick')
+      if (s.lit.every(Boolean)) toast('The ink returns · Portal open')
+      save()
+      return
+    }
+    if (foe) {
+      const interrupted = !!foe.target
+      const stagger = hitShot(s, foe, shot)
+      if (interrupted && stagger) feedback('Interrupted')
+      else if (shot.critical) feedback('Core hit')
+      play('fireball_impact')
+    }
+    if (shot.spell === 1 && shot.critical) {
+      world.ripple(pos, shot.color, 4)
+      for (const e of s.foes) {
+        if (
+          e !== foe &&
+          e.hp > 0 &&
+          distance(e, [pos.x, pos.y, pos.z]) < 4 &&
+          world.canSee(pos, e)
+        ) {
+          damage(e, 18)
+          e.burn = 3
+        }
+      }
+    }
+  })
+}
+function usePower() {
+  if (!s.companion) return
+  if (p.power > 0 || s.mana < 3) {
+    toast('Power recharging')
+    return
+  }
+  if (s.spell === 0) p.shield = 4.5
+  if (s.spell === 1) {
+    for (const e of s.foes) {
+      if (e.hp > 0 && dist(e) < 8 && world.canSee(s, e)) {
+        damage(e, 44)
+        e.burn = 5
+      }
+    }
+  }
+  if (s.spell === 2) {
+    p.air = true
+    p.vy = 11.4
+    p.grace = 0
+    p.jumpBuffer = 0
+    p.inv = 0.35
+  }
+  s.mana -= 3
+  p.power = 2.8
+  p.channel = 0.55
+  play('galena_heal', 0.9 + s.spell * 0.18)
+  world.ripple(s, colors[s.spell], s.spell === 1 ? 8 : 2.5, 0.57)
+  feedback(powers[s.spell])
+}
 function attack(magic) {
   if (p.attack > 0) {
     if (!magic && p.attack < 0.22) p.queued = true
@@ -509,20 +857,22 @@ function attack(magic) {
   }
   if (magic) {
     if (!s.companion) return
-    const target = p.aim ? world.aimed(s) : closest(27)
-    if (!target) {
-      toast('No clear target')
-      return
+    let target = p.aim ? null : closest(27)
+    if (!p.aim && s.isle === 4 && s.scroll) {
+      // Quick cast assists the closest visible unlit lantern. Manual fire uses the reticle.
+      target = lanterns
+        .flatMap(([x, y, z], i) => (s.lit[i] ? [] : [{ x, y: y - 0.9, z }]))
+        .filter((e) => world.canSee(s, e))
+        .sort((a, b) => dist(a) - dist(b))[0]
     }
-    const shot = cast(s, p, target, p.aim)
+    const shot = loadShot(s, p, p.aim)
     if (!shot) {
-      toast('Mana recharging')
+      reload()
       return
     }
-    p.angle = Math.atan2(target.x - s.x, target.z - s.z)
-    world.bolt(target, shot.color, s)
-    play('fireball_muzzle')
-    if (shot.critical) feedback('Core hit')
+    p.angle = target ? Math.atan2(target.x - s.x, target.z - s.z) : s.yaw
+    world.shoot(s, p, shot, target)
+    play('fireball_muzzle', 1 - 0.1 * s.spell)
     return
   }
   beginMelee(p)
@@ -538,7 +888,10 @@ function swing() {
   const enemies = strikeTargets(s, p, world.canSee)
   if (enemies.length) {
     for (const e of enemies) {
-      damage(e, [17, 23, 39][p.combo] + (p.counter > 0 ? 24 : 0))
+      damage(
+        e,
+        [17, 23, s.mineral === 1 ? 54 : 39][p.combo] + (p.counter > 0 ? 24 : 0),
+      )
       if ((p.combo === 2 || p.counter > 0) && !e.boss) {
         e.stun = 0.85
         e.target = null
@@ -554,23 +907,7 @@ function swing() {
     play('fireball_impact')
     return
   }
-  const b = s.blocks.find((b) => distance(s, b) < 2.1)
-  if (b) {
-    const dx = b[0] - s.x,
-      dz = b[2] - s.z
-    const x = b[0] + (Math.abs(dx) > Math.abs(dz) ? Math.sign(dx) * 1.7 : 0)
-    const z = b[2] + (Math.abs(dx) <= Math.abs(dz) ? Math.sign(dz) * 1.7 : 0)
-    if (
-      x >= -23.21 &&
-      x <= -14.69 &&
-      z >= 5.79 &&
-      z <= 14.31 &&
-      !s.blocks.some((a) => Math.hypot(a[0] - x, a[2] - z) < 1)
-    ) {
-      b[0] = x
-      b[2] = z
-    }
-  }
+  pushStone()
 }
 function feedback(message) {
   const el = $('#feedback')
@@ -583,22 +920,55 @@ function feedback(message) {
     { duration: 900, fill: 'forwards' },
   )
 }
+function approach(e, d, dt) {
+  const angle = Math.atan2(s.x - e.x, s.z - e.z)
+  const side = e.round % 2 ? 1 : -1
+  const circling = e.boss && d < 6
+  const speed =
+    (e.boss ? (circling ? 2.45 : e.enraged ? 4.7 : 3.55) : 3.25) * dt
+  // Keep the leg span clear of Galena while circling. Close for a melee
+  // windup and give her room again before a ranged cast.
+  const orbit = e.round % 2 ? 5.15 : 4.05
+  const direction = circling
+    ? side * (Math.PI / 2 + Math.max(-0.87, Math.min(0.87, (orbit - d) * 0.92)))
+    : 0
+  for (const offset of [
+    direction,
+    direction + 0.8,
+    direction - 0.8,
+    1.48 * side,
+    -1.48 * side,
+  ]) {
+    const x = e.x + Math.sin(angle + offset) * speed,
+      z = e.z + Math.cos(angle + offset) * speed
+    const y = world.floor(x, e.y, z)
+    if (y > e.y - 0.85 && world.canSee(e, { x, y, z })) {
+      e.x = x
+      e.z = z
+      e.y = y
+      e.moving = true
+      return
+    }
+  }
+}
 function fight(dt) {
   if (p.impact > 0) {
     p.impact -= dt
     if (p.impact <= 0) swing()
   }
   if (p.queued && p.attack <= 0) attack(false)
-  const target = closest(9)
-  if (s.companion && target && p.pet <= 0) {
-    p.pet = 2.2
-    world.bolt(target, 0xccbaff)
-    damage(target, 7)
-  }
   for (const e of s.foes) {
+    e.moving = false
     e.flash = Math.max(0, (e.flash || 0) - dt)
+    e.resist = Math.max(0, (e.resist || 0) - dt)
+    e.recover = Math.max(0, (e.recover || 0) - dt)
     if (e.hp <= 0) {
       e.death = Math.max(0, (e.death || 0) - dt)
+      if (e.boss && !e.death && !e.fallen) {
+        e.fallen = true
+        save()
+        toast('Approach the crystal · E to purify')
+      }
       continue
     }
     if (e.burn > 0) {
@@ -612,15 +982,37 @@ function fight(dt) {
       continue
     }
     const d = dist(e)
-    if (!e.engaged && (d > (e.boss ? 26 : 14) || !world.canSee(s, e))) continue
+    if (!e.engaged && (d > (e.boss ? 25 : 14) || !world.canSee(s, e))) continue
     e.engaged = true
+    if (e.boss && !e.enraged && e.hp <= e.max * 0.5) {
+      e.enraged = true
+      e.target = null
+      e.wait = 1.32
+      e.roar = 1.2
+      e.resist = 1.35
+      world.ripple(e, s.isle === 3 ? colors[1] : colors[2], 8, 1.15)
+      play('boss_meteorboom', 0.73)
+      feedback('Phase II · Paired strikes')
+    }
     e.wait -= dt
+    if (e.roar > 0) {
+      e.roar -= dt
+      continue
+    }
     if (e.target) {
       if (e.wait > 0) continue
+      const a = e.target
       const result = resolveAttack(s, p, e)
-      if (e.boss) play('boss_meteorboom')
-      if (result === 'evade') {
-        feedback('Perfect dodge · Counter ready')
+      if (e.boss) {
+        play('boss_meteorboom', s.isle === 3 ? 0.92 : 1.33)
+        for (const pos of impacts(a))
+          world.ripple(pos, colors[s.isle === 3 ? 1 : 2], pos.r * 1.35)
+        if (a.follow) planAttack(s, e, true)
+      }
+      if (result === 'evade' || result === 'guard') {
+        feedback(
+          (result === 'guard' ? 'Guard' : 'Perfect dodge') + ' · Counter ready',
+        )
         play('briNote4_1')
       }
       if (result === 'hit') {
@@ -637,32 +1029,22 @@ function fight(dt) {
           return
         }
       }
-    } else if (e.wait <= 0 && (d < 2.1 || e.boss) && world.canSee(s, e)) {
+    } else if (
+      e.wait <= 0 &&
+      (d < 2.1 || (e.boss && d < 19)) &&
+      world.canSee(s, e)
+    ) {
       planAttack(s, e)
-    } else if (d > (e.boss ? 3.25 : 1.35)) {
-      const speed = (e.boss ? 2.2 : 3.25) * dt
-      const angle = Math.atan2(s.x - e.x, s.z - e.z)
-      for (const offset of [0, 0.9, -0.9]) {
-        const x = e.x + Math.sin(angle + offset) * speed,
-          z = e.z + Math.cos(angle + offset) * speed
-        const y = world.floor(x, e.y, z)
-        if (y > e.y - 1 && world.canSee(e, { x, y, z })) {
-          e.x = x
-          e.z = z
-          e.y = y
-          break
-        }
-      }
-    }
+    } else if (e.recover <= 0 && (e.boss || d > 1.35)) approach(e, d, dt)
   }
 }
 window.oncontextmenu = (e) => e.preventDefault()
 window.onpointerdown = (e) => {
-  if (!active() || e.target.tagName !== 'CANVAS') return
+  if (!playing() || e.target.tagName !== 'CANVAS') return
   if (!document.pointerLockElement && e.button === 0 && !p.aim) {
     if (e.target.requestPointerLock) {
       e.target.requestPointerLock()?.catch(() => {
-        if (active()) attack(false)
+        if (playing()) attack(false)
       })
       return
     }
@@ -671,16 +1053,19 @@ window.onpointerdown = (e) => {
   if (e.button === 0) attack(p.aim)
 }
 window.onpointerup = (e) => {
-  if (p && e.button === 2) p.aim = false
+  if (p && e.button === 2) {
+    p.aim = false
+    p.focus = 0
+  }
 }
 window.onmousemove = (e) => {
-  if (active() && (document.pointerLockElement || p.aim)) {
+  if (playing() && (document.pointerLockElement || p.aim)) {
     s.yaw -= e.movementX * 0.003
     s.pitch = Math.max(-0.45, Math.min(1.05, s.pitch + e.movementY * 0.0025))
   }
 }
 document.onpointerlockchange = () => {
-  if (!document.pointerLockElement && active()) pause()
+  if (!document.pointerLockElement && playing()) pause()
 }
 window.onblur = () => {
   if (active()) pause()
@@ -711,9 +1096,26 @@ window.onkeydown = (e) => {
     }
     return
   }
+  if (p.ritual) {
+    if (k === 'Enter' || k === 'Space') {
+      e.preventDefault()
+      finishRitual()
+    }
+    if (k === 'Escape') pause()
+    return
+  }
+  if (p.board?.open) {
+    e.preventDefault()
+    boardInput(k)
+    return
+  }
+  if (k === 'Enter') p.speech = 0
   keys.add(k)
   if (k === 'Escape') pause()
-  if (k === 'KeyE') interact()
+  if (k === 'KeyE') {
+    interact()
+    return
+  }
   if (k === 'KeyI') journal()
   if (k === 'KeyQ') heal()
   if (k === 'KeyF') attack(true)
@@ -727,26 +1129,56 @@ window.onkeydown = (e) => {
     p.impact = 0
     p.attack = 0
     p.queued = false
+    const forward = +keys.has('KeyW') - keys.has('KeyS'),
+      right = +keys.has('KeyD') - keys.has('KeyA')
+    p.dashHeading = s.yaw - Math.atan2(right, forward)
     p.dash = 0.19
     p.inv = 0.35
     p.dodge = 1.1
     play('galena_dodge1')
   }
-  if (k === 'KeyR' && s.blocks.length)
-    s.blocks = levels[s.isle - 1].props
-      .filter((a) => a.name.startsWith('puzzle') && a.size === 1)
-      .map((a) => a.p.slice())
+  if (k === 'KeyX') {
+    const options = available(s)
+    if (options.length === 1) toast('Step on a switch to awaken a mineral')
+    else
+      changeMineral(options[(options.indexOf(s.mineral) + 1) % options.length])
+  }
+  if (k === 'KeyR') reload()
+  if (k === 'KeyC') usePower()
   if (k.startsWith('Digit') && +k.at(-1) > 0 && +k.at(-1) <= s.powers)
-    s.spell = +k.at(-1) - 1
+    equip(+k.at(-1) - 1)
 }
 function move(dt) {
+  if (p.ritual) {
+    const r = p.ritual
+    const before = r.t
+    r.t += dt
+    if (before < r.duration * 0.55 && r.t >= r.duration * 0.55)
+      play('briNote4_1')
+    if (r.t >= r.duration) finishRitual()
+    return
+  }
+  updateBoard(dt)
+  if (p.board?.open) return
+  voice(p, dt)
+  if (p.knock > 0) {
+    p.knock -= dt
+    if (p.knock <= 0) play('briNote4_1')
+  }
   const held = (k) => +keys.has(k)
   for (const k of [
+    'hurt',
+    'landing',
+    'shield',
+    'power',
+    'heal',
+    'pickup',
+    'channel',
     'attack',
     'dash',
     'dodge',
     'inv',
-    'pet',
+    'tuning',
     'counter',
     'chain',
     'jumpBuffer',
@@ -776,9 +1208,19 @@ function move(dt) {
     cos = Math.cos(s.yaw)
   const dx = forward * sin - right * cos,
     dz = forward * cos + right * sin
-  if (p.walk && (p.attack <= 0 || p.dash > 0)) p.angle = Math.atan2(dx, dz)
+  const heading = p.walk ? Math.atan2(dx, dz) : s.yaw
+  if (p.dash > 0) p.angle = p.dashHeading
   else if (p.aim) p.angle = s.yaw
-  world.platform(s, dt)
+  else if (p.walk && p.attack <= 0) p.angle = heading
+  const wasAir = p.air
+  world.platform(s, dt, p)
+  if (p.ride && !p.ride.lift && s.isle === 2) narrate(s, p, 'ferry')
+  const drift = p.air ? dt : 0
+  if (p.air) {
+    const damping = Math.exp(-dt * (p.walk ? 4 : 1.75))
+    p.driftX *= damping
+    p.driftZ *= damping
+  }
   const travel =
     (p.dash > 0
       ? 16
@@ -792,10 +1234,28 @@ function move(dt) {
   world.movePlayer(
     s,
     p,
-    Math.sin(p.angle) * travel,
-    Math.cos(p.angle) * travel,
+    Math.sin(p.dash > 0 ? p.dashHeading : heading) * travel + drift * p.driftX,
+    Math.cos(p.dash > 0 ? p.dashHeading : heading) * travel + drift * p.driftZ,
     dt,
   )
+  if (wasAir && !p.air) p.landing = 0.19
+  if (p.pendingSave && !p.air && !p.ride && !p.board?.slide) save()
+  // Checkpoint the permanent landings along the long ascent, never a moving surface.
+  if (s.isle === 5 && s.stairs && !s.pads[0] && !p.air && !p.ride) {
+    const tier =
+      s.y >= 96.8 && s.z > 18
+        ? 3
+        : s.y >= 89 && s.x > 14
+          ? 2
+          : s.y >= 80 && s.x < -12 && s.z > 15.5
+            ? 1
+            : 0
+    if (tier > (s.tier || 0)) {
+      s.tier = tier
+      save()
+      toast('Ascent saved · ' + tier + ' / 3')
+    }
+  }
   if (!s.companion && distance(s, agathe) < 2.5) interact()
   if (s.y < levels[s.isle - 1].portals[s.isle === 1 ? 2 : s.isle - 1][1] - 18) {
     act('continue')
@@ -805,9 +1265,22 @@ function move(dt) {
     if (!s.pads[i] && distance(s, plate) < 1.36) {
       s.pads[i] = true
       play('briNote4_1')
-      toast(s.pads.every(Boolean) ? 'Portal open' : 'Switch activated')
+      if (s.isle === 1) {
+        narrate(s, p, 'first')
+        changeMineral(i + 1)
+        toast(
+          (ready(s) ? 'Portal open · ' : '') +
+            minerals[i + 1].name +
+            ' unlocked · X to change',
+        )
+      } else {
+        if (s.isle === 2) narrate(s, p, 'bell')
+        toast(ready(s) ? 'Portal open' : 'Switch activated')
+      }
+      save()
     }
   })
+  updateShots(dt)
   fight(dt)
 }
 function set(selector, html) {
@@ -818,8 +1291,43 @@ function set(selector, html) {
   }
 }
 function hud() {
+  const bOpen = !!p.board?.open,
+    r = p.ritual
+  $('main').classList.toggle('table', bOpen)
+  $('main').classList.toggle('ritual', !!r)
+  $('#board').hidden = !bOpen
+  $('#cinema').hidden = !r
+  if (bOpen) return
+  if (r) {
+    const [speaker, line] =
+      lines[r.key][Math.min(lines[r.key].length - 1, Math.floor(r.t / 4))]
+    set(
+      '#cinema',
+      '<header>' +
+        (r.key === 'air' ? 'The last breath' : 'A fire that remembers') +
+        '</header><section><strong>' +
+        speaker +
+        '</strong>' +
+        line +
+        '</section><small>Enter · Skip</small>',
+    )
+    return
+  }
+  set(
+    '#voice',
+    p.caption
+      ? '<strong>' + p.caption.speaker + '</strong>' + p.caption.text
+      : '',
+  )
   const a = near()
-  const warning = s.foes.find((e) => e.hp > 0 && e.target)
+  const warning = s.foes
+    .filter(
+      (e) =>
+        e.hp > 0 &&
+        e.target &&
+        impacts(e.target).some((zone) => dist(zone) < zone.r + 0.12),
+    )
+    .sort((a, b) => a.wait - b.wait)[0]
   set(
     '#hint',
     warning
@@ -834,7 +1342,15 @@ function hud() {
             : 'Hold to focus'
           : '',
   )
-  set('#quest', '<h3>Isle ' + s.isle + '</h3>' + objective(s)[0])
+  set(
+    '#quest',
+    '<h3>Isle ' +
+      s.isle +
+      '</h3><div>' +
+      chapters[s.isle - 1] +
+      '</div>' +
+      objective(s)[0],
+  )
   set(
     '#stats',
     '<h3>Galena <small>' +
@@ -846,7 +1362,37 @@ function hud() {
         { length: 6 },
         (_, i) => '<i class="' + (s.mana >= i + 1 ? 'full' : '') + '"></i>',
       ).join('') +
-      '</div>',
+      '</div>' +
+      (available(s).length > 1
+        ? '<div class="mineral" style="color:' +
+          tint(s) +
+          '">◆ ' +
+          minerals[s.mineral].name +
+          ' · X</div>'
+        : '') +
+      (s.companion
+        ? '<div class="ammo" style="--ore:' +
+          colors[s.spell] +
+          '">' +
+          Array.from(
+            { length: 6 },
+            (_, i) => '<i class="' + (s.ammo > i ? 'loaded' : '') + '"></i>',
+          ).join('') +
+          '<span>' +
+          (p.reload > 0 ? 'Reloading' : s.ammo + ' / 6') +
+          '</span></div><div class="attune" style="color:' +
+          colors[s.spell] +
+          '"><kbd>C</kbd> ' +
+          (p.shield > 0
+            ? 'Guard · ' + p.shield.toFixed(1)
+            : powers[s.spell] +
+              (p.power > 0
+                ? ' · ' + p.power.toFixed(1)
+                : s.mana < 3
+                  ? ' · 3 mana'
+                  : '')) +
+          '</div>'
+        : ''),
   )
   set(
     '#hotbar',
@@ -861,10 +1407,21 @@ function hud() {
     '#boss',
     b
       ? '<h3>' +
-          b.name +
+          wardens[s.isle] +
           '</h3><div class="bar"><b style="width:' +
           (100 * b.hp) / b.max +
-          '%"></b></div>'
+          '%"></b></div><small>' +
+          (b.roar > 0
+            ? 'Unbound'
+            : b.stun > 0
+              ? 'Staggered'
+              : b.target
+                ? attacks[b.target.kind]
+                : b.enraged
+                  ? 'Phase II'
+                  : 'Phase I') +
+          (b.resist > 0 ? ' · Fortified' : '') +
+          '</small>'
       : '',
   )
 }

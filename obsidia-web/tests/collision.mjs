@@ -40,3 +40,13 @@ assert.ok(
   'step onto low curb ' + JSON.stringify(s),
 )
 console.log('collision checks passed')
+const mover = box(0, 1.9, 0, 3, 0.2, 3)
+const moving = terrain([base, mover], [mover])
+assert.ok(moving.supports(mover, { x: 0, y: 2, z: 0 }))
+assert.equal(moving.supports(mover, { x: 0, y: 2.5, z: 0 }), false)
+assert.equal(moving.supports(mover, { x: 1.55, y: 2, z: 0 }), false)
+const origin = new Vector3(-3, 1.9, 0),
+  east = new Vector3(1, 0, 0)
+assert.ok(Math.abs(moving.trace(origin, east, 10) - 1.5) < 0.001)
+mover.position.x += 2
+assert.ok(Math.abs(moving.trace(origin, east, 10) - 3.5) < 0.001)
