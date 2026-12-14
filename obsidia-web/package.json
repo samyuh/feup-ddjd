@@ -1,0 +1,24 @@
+{
+  "name": "obsidia-web",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node tests/collision.mjs && node tests/play.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "vite --open"
+  },
+  "dependencies": {
+    "@fontsource/cinzel": "^5.3.1",
+    "@fontsource/inter": "^5.3.2",
+    "lucide": "^1.91.0",
+    "three": "^0.187.0",
+    "three-mesh-bvh": "^0.10.1"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0",
+    "prettier": "^3.10.3",
+    "vite": "^8.4.3"
+  },
+  "type": "module"
+}
