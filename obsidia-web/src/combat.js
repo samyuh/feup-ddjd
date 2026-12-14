@@ -46,7 +46,7 @@ export function dashProgress(remaining) {
 }
 export function sidestep(s, p, forward, right) {
   if (p.dodge > 0) return false
-  p.dashFrom = { x: s.x, y: s.y, z: s.z }
+  p.dashFrom = { x: s.x, y: s.y, z: s.z, yaw: s.yaw }
   p.impact = p.attack = p.dodgeBuffer = 0
   p.queued = false
   p.dashHeading = s.yaw - Math.atan2(right, forward)

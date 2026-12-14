@@ -1287,3 +1287,29 @@ article .tiles button:not(.close) {
     padding: 8px 4px;
   }
 }
+article:has(.chronicle) {
+  width: min(590px, 94vw);
+}
+.chronicle {
+  text-align: left;
+}
+.chronicle section {
+  border-inline-start: 2px solid var(--gold);
+  background: linear-gradient(90deg, #70519342, transparent);
+  padding: 14px 18px;
+}
+.chronicle section h3 {
+  margin: 0;
+}
+.chronicle strong {
+  color: #ffdc95;
+  font-size: 14px;
+}
+.chronicle p {
+  line-height: 1.55;
+  margin: 10px 0;
+  color: #edeaf4;
+}
+.chronicle section + h3 {
+  margin-top: 20px;
+}

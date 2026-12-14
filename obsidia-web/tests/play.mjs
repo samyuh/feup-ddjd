@@ -85,6 +85,10 @@ const server = await createServer({
    Object.assign(p,{vy:0,air:false,angle:yaw})
  }
  const render=()=>{world.draw(s,.025,clock,p);hud()}
+ window.motionSample=(frames)=>{
+   for(let j=0;j<frames;j++){step();render()}
+   return [s.y,p.vy,!!p.air,p.dash,p.landing]
+ }
  window.enterBoard=()=>{
    place(-24.68,72.38,10.9,Math.PI/2)
    step(18)
@@ -403,6 +407,34 @@ try {
   await page.click('[data-act=home]')
   await page.click('[data-act=continue]')
   await page.waitForSelector('main')
+  await page.keyboard.press('j')
+  const recap = page.locator('.chronicle')
+  assert.match(await recap.innerText(), /two knocks/i)
+  assert.doesNotMatch(await recap.innerText(), /Zephyr|eleven years|furnace/)
+  await page.keyboard.press('j')
+  await page.keyboard.press('Space')
+  for (const [name, frames] of [
+    ['rise', 7],
+    ['apex', 9],
+    ['reach', 11],
+    ['land', 8],
+    ['stand', 10],
+    ['burst', 5],
+    ['recover', 12],
+  ]) {
+    if (name === 'burst') await page.keyboard.press('v')
+    const [y, vy, air, dash, landing] = await page.evaluate(
+      (n) => window.motionSample(n),
+      frames,
+    )
+    if (name === 'rise') assert.ok(air && vy > 0)
+    if (name === 'reach') assert.ok(air && vy < 0)
+    if (name === 'land') assert.ok(!air && landing > 0)
+    if (name === 'burst') assert.ok(dash > 0)
+    if (name === 'recover') assert.ok(!air && dash <= 0 && Number.isFinite(y))
+    if (process.env.CAPTURE)
+      await page.screenshot({ path: '/tmp/move-' + name + '.png' })
+  }
   for (let i = 1; i <= 6; i++) {
     const r = await page.evaluate((n) => window.check(n), i)
     console.log(i, r)
@@ -415,6 +447,15 @@ try {
     const capture = async (name) => {
       if (process.env.CAPTURE)
         await page.screenshot({ path: '/tmp/' + name + '.png' })
+    }
+    if (i === 6) {
+      await page.keyboard.press('i')
+      await page.click('article [data-act=story]')
+      assert.match(await recap.innerText(), /eleven years/)
+      assert.doesNotMatch(await recap.innerText(), /Dad died/)
+      await page.keyboard.press('Escape')
+      assert.ok(await page.locator('[data-act=artifacts]').isVisible())
+      await page.keyboard.press('i')
     }
     if (i === 1) await page.evaluate(() => window.shots())
     if (i === 2)

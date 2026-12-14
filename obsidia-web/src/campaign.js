@@ -117,7 +117,10 @@ export function objective(s) {
   }
   if (!s.companion) return ['Find Agathe', agathe]
   if (s.isle === 4 && !s.scroll && s.items.some((a) => a[0] === 'Scroll'))
-    return ['Read the scroll', l.items.find((a) => a[0] === 'Scroll').slice(1)]
+    return [
+      'Find Dad’s notebook',
+      l.items.find((a) => a[0] === 'Scroll').slice(1),
+    ]
   if (s.isle === 4 && s.scroll && !s.lit.every(Boolean)) {
     const index = s.lit.indexOf(false)
     return [
@@ -126,6 +129,8 @@ export function objective(s) {
     ]
   }
   if (s.isle === 5 && !s.stairs) return ['Solve the Seven Steps', center]
+  if (s.isle === 2 && !s.pads.every(Boolean) && s.y >= 66 && s.x <= 7)
+    return ['Ring the shift bell · Step on the switch', l.plates[0]]
   if (!s.pads.every(Boolean)) {
     if (s.isle === 2 && s.y < 66)
       return [

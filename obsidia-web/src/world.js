@@ -8,7 +8,7 @@ import { shrine } from './ritual'
 import { shuttle, advance, ease } from './travel'
 import { table, boardLabels } from './table'
 import { isPiece } from './board'
-import { animator, enemyPose, heroPose, bladeArc } from './motion'
+import { animator, enemyPose, momentum, bladeArc } from './motion'
 import { telegraph } from './warnings'
 import { landscape, surface } from './landscape'
 import * as T from 'three'
@@ -399,6 +399,7 @@ export async function build(s) {
   vista.setHeight(Object.values(level.portals)[0][1])
   player = g
   player.arc = bladeArc(root)
+  player.animate = momentum(player.m)
   companion = a
   if (s.companion)
     companion.m.position.set(
@@ -798,12 +799,13 @@ export function draw(s, dt, t, p) {
     Math.atan2(Math.sin(heading), Math.cos(heading)) *
     (p.shown ? 1 - Math.exp(-dt * turnSpeed) : 1)
   p.shown = true
-  player.pose(
-    heroPose(
-      p,
-      s.foes.some((e) => e.hp > 0 && e.engaged),
-    ),
+  const surfaceY = p.air ? floor(s.x, s.y, s.z) : s.y
+  player.animate(
+    player.pose,
+    p,
     dt,
+    s.y - surfaceY,
+    s.foes.some((e) => e.hp > 0 && e.engaged),
   )
   companion.pose(
     {
@@ -887,7 +889,7 @@ export function draw(s, dt, t, p) {
   }
   if (p.ritual) for (const skin of skins) skin.visible = false
   ritual?.animate(s, p, camera, player, companion)
-  shade(player, s.x, p.air ? floor(s.x, s.y, s.z) : s.y, s.z)
+  shade(player, s.x, surfaceY, s.z)
   const orb = companion.m.position
   shade(companion, orb.x, floor(orb.x, orb.y, orb.z), orb.z)
   aura.position.copy(orb)

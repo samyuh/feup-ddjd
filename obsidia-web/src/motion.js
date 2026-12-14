@@ -45,9 +45,19 @@ export function enemyPose(e) {
   return { key: e.engaged ? '_idle_combat' : '_idle' }
 }
 
-export function heroPose(p, combat) {
+export function heroPose(p, combat, clearance = Infinity) {
   if (p.ritual) return { key: '14_regen', speed: 0.75 }
-  if (p.dash > 0) return { key: '_dodge', phase: 1 - p.dash / dodgeDuration }
+  if (p.dash > 0) {
+    const t = clamp01(1 - p.dash / dodgeDuration)
+    // The source dodge ends crouched. Reach it during the burst, then uncoil.
+    return {
+      key: '_dodge',
+      phase:
+        t < 0.55
+          ? 0.32 + 0.68 * Math.sin(((t / 0.55) * Math.PI) / 2)
+          : 1 - 0.64 * ((t - 0.55) / 0.45) ** 2,
+    }
+  }
   if (p.attack > 0) {
     if (p.motion === '08_block')
       return {
@@ -67,20 +77,40 @@ export function heroPose(p, combat) {
     return { key: p.motion, phase }
   }
   if (p.hurt > 0) return { key: 'hit_react', phase: 1 - p.hurt / 0.32 }
-  if (p.air) return { key: p.vy > 0 ? '04_jump_up' : '05_falling' }
+  if (p.air) {
+    if (p.vy > 0)
+      return {
+        key: '04_jump_up',
+        phase: 0.19 + 0.81 * clamp01(1 - p.vy / (p.launchSpeed || 9)),
+      }
+    // Reach for the actual surface below. A long drop holds the open pose.
+    const approach = clamp01(1 - clearance / Math.max(0.35, -p.vy * 0.17))
+    if (approach > 0) return { key: '06_landing', phase: 0.3 * approach }
+    return { key: '05_falling', phase: clamp01(-p.vy / 10) }
+  }
   if (p.heal > 0)
     return {
       key: combat ? '15_heal_combat' : '15_heal',
       phase: 1 - p.heal / 0.74,
     }
   if (p.pickup > 0) return { key: '12_pickup', phase: 1 - p.pickup / 0.48 }
+  if (p.landing > 0) {
+    const t = clamp01(1 - p.landing / 0.26)
+    const peak = 0.36 + 0.14 * p.impactWeight
+    if (t < 0.36 || !p.walk)
+      return {
+        key: '06_landing',
+        phase:
+          t < 0.36
+            ? 0.3 + (peak - 0.3) * Math.sin(((t / 0.36) * Math.PI) / 2)
+            : peak + (1 - peak) * T.MathUtils.smoothstep(t, 0.36, 1),
+      }
+  }
   if (p.walk)
     return {
       key: p.run ? '_run' : '_walk',
       speed: p.aim ? 0.82 : p.run ? 1.24 : 1.12,
     }
-  if (p.landing > 0)
-    return { key: '06_landing', phase: 0.57 * (1 - p.landing / 0.19) }
   if (p.aim || p.shield > 0) return { key: '08_block' }
   return { key: combat ? '18_idle_combat' : '18_idle' }
 }
@@ -195,5 +225,82 @@ export function bladeArc(parent) {
       g.dispose()
       mat.dispose()
     },
+  }
+}
+// Add weight shifts to the FBX in model space. Galena faces -Z. Restore the
+// mixer output before sampling again, even if a frame is drawn while paused.
+export function momentum(model) {
+  const joints = [
+    'body',
+    'head',
+    'armL',
+    'armR',
+    'thighL',
+    'thighR',
+    'shinL',
+    'shinR',
+  ].map((name) => {
+    const bone = model.getObjectByName(name)
+    return { bone, base: bone.quaternion.clone() }
+  })
+  const axis = new T.Quaternion(),
+    delta = new T.Quaternion(),
+    angles = new T.Euler()
+  function bend(i, x, y = 0, z = 0) {
+    const { bone } = joints[i]
+    // Transform the correction through the parent, including the FBX axis conversion.
+    axis.identity()
+    for (let b = bone.parent; b && b !== model; b = b.parent)
+      axis.premultiply(b.quaternion)
+    delta
+      .setFromEuler(angles.set(x, y, z))
+      .multiply(axis)
+      .premultiply(axis.invert())
+    bone.quaternion.premultiply(delta)
+  }
+  let flight = 0,
+    rush = 0,
+    bank = 0
+  return (pose, p, dt, clearance, combat) => {
+    for (const { bone, base } of joints) bone.quaternion.copy(base)
+    pose(heroPose(p, combat, clearance), dt)
+    for (const { bone, base } of joints) base.copy(bone.quaternion)
+    const free = !p.ritual && !(p.attack > 0 || p.hurt > 0)
+    const t = clamp01(1 - p.dash / dodgeDuration)
+    const drive = p.dash > 0 ? Math.sin(Math.PI * Math.pow(t, 0.68)) : 0
+    const airborne = free && p.air && !(p.dash > 0)
+    const height = clamp01(clearance / 0.85)
+    const lift = airborne
+      ? p.vy > 0
+        ? clamp01(1 - p.vy / (p.launchSpeed || 9))
+        : height
+      : 0
+    flight += (lift - flight) * (1 - Math.exp(-dt * 18))
+    rush += (drive - rush) * (1 - Math.exp(-dt * 38))
+    bank +=
+      ((p.dash > 0 ? Math.sin(p.dashHeading - p.dashFrom.yaw) * drive : 0) -
+        bank) *
+      (1 - Math.exp(-dt * 24))
+    if (flight + rush + Math.abs(bank) < 0.001) return
+    const reach = flight * clamp01(0.5 - p.vy / 11)
+    const tuck = flight - reach
+    bend(0, -0.39 * rush - 0.16 * tuck + 0.07 * reach, 0.18 * rush, 0.22 * bank)
+    bend(1, 0.24 * rush + 0.11 * tuck, -0.13 * rush, -0.15 * bank)
+    bend(
+      2,
+      -0.61 * rush - 0.46 * tuck,
+      0.1 * flight,
+      -0.32 * reach - 0.11 * tuck + 0.35 * rush,
+    )
+    bend(
+      3,
+      -0.88 * rush + 0.38 * tuck,
+      -0.18 * flight,
+      0.29 * reach + 0.12 * tuck - 0.25 * rush,
+    )
+    bend(4, 0.54 * tuck + 0.18 * reach - 0.33 * rush)
+    bend(5, -0.35 * tuck + 0.47 * rush)
+    bend(6, -0.62 * tuck - 0.16 * rush)
+    bend(7, -0.31 * flight - 0.48 * rush)
   }
 }

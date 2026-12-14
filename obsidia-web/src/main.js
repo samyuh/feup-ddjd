@@ -10,7 +10,7 @@ import {
   center,
   progress,
 } from './board'
-import { chapters, lines, narrate, voice, wardens } from './story'
+import { chapters, lines, narrate, storySoFar, voice, wardens } from './story'
 import {
   beginMelee,
   strikeTargets,
@@ -293,6 +293,8 @@ function act(a) {
   if (dialog === 'loading') return
   audio()
   play()
+  if (a === 'story') return recap()
+  if (a === 'back' && dialog === 'story' && back === 'journal') return journal()
   if (a === 'artifacts') return browse(world.collection(s).length - 1)
   if (a === 'archive' || (a === 'back' && dialog === 'lockbox'))
     return browse(entry)
@@ -426,6 +428,7 @@ function pause() {
     'Isle ' + s.isle,
     'Paused',
     btn('back', 'Resume', 'primary') +
+      btn('story', 'Story so far · J') +
       btn('guide', 'Field guide') +
       btn('settings', 'Settings') +
       btn(
@@ -446,6 +449,7 @@ function guide() {
       ['Camera', 'Mouse or arrows'],
       ['Lock target / release', 'L or middle click'],
       ['Capture mouse', 'Click the scene'],
+      ['Story so far', 'J'],
       ['Jump / dash', 'Space / V or Ctrl'],
       ['Interact / use health', 'E / Q'],
       ['Strike / push stone', 'Left click'],
@@ -606,17 +610,39 @@ function leaveTrial() {
   start(original)
 }
 
+function recap() {
+  if (s.trial) return pause()
+  const { goal, notes, ending } = storySoFar(s)
+  modal(
+    'story',
+    'Galena’s journal · Isle ' + s.isle,
+    'The story so far',
+    '<div class="chronicle"><section><h3>' +
+      (ending ? 'After the last bell' : 'My goal') +
+      '</h3><p>' +
+      goal +
+      '</p><strong>Next · ' +
+      objective(s)[0] +
+      '</strong></section>' +
+      '<h3>What I remember</h3>' +
+      notes.map((note) => '<p>' + note + '</p>').join('') +
+      '</div>' +
+      btn('back', 'Return', 'primary'),
+    dialog,
+  )
+}
 function journal() {
   if (s.trial) return pause()
   modal(
     'journal',
     'Isle ' + s.isle,
     'Inventory',
-    btn(
-      'artifacts',
-      'Inspect artifacts · ' + world.collection(s).length + ' / 8',
-      'primary',
-    ) +
+    btn('story', 'Story so far · J') +
+      btn(
+        'artifacts',
+        'Inspect artifacts · ' + world.collection(s).length + ' / 8',
+        'primary',
+      ) +
       '<h3>' +
       objective(s)[0] +
       '</h3><p>Healing mushrooms · ' +
@@ -627,7 +653,7 @@ function journal() {
       spells.slice(0, s.powers).join(' · ') +
       '</p>' +
       (s.scroll
-        ? '<p>Elemental scroll · Fire burns air creatures. Air disrupts fire creatures.</p>'
+        ? '<p>Dad’s notebook · Fire burns air creatures. Air disrupts fire creatures.</p>'
         : '') +
       btn('heal', 'Use mushroom') +
       '<h3>Galena’s minerals</h3><p>' +
@@ -741,7 +767,10 @@ async function start(state) {
       tuning: 0,
       aim: false,
     }
+    const returning = s.memories.includes(s.isle)
     narrate(s, p, s.isle)
+    if (returning && !s.trial)
+      p.lines.push(['Galena’s journal · J', storySoFar(s).goal])
     const entrance = s.isle === 1 && Math.hypot(s.x - 23.5, s.z - 2.6) < 1.4
     const ground = world.floor(s.x, entrance ? Math.max(s.y, 52.2) : s.y, s.z)
     if (ground > 35) s.y = ground
@@ -872,7 +901,7 @@ function pushStone() {
 }
 function beginRitual() {
   const key = s.isle === 3 ? 'fire' : 'air'
-  p.ritual = { key, t: 0, duration: lines[key].length * 4 }
+  p.ritual = { key, t: 0, duration: lines[key].length * 4.8 }
   p.walk = p.aim = p.queued = false
   p.attack = p.dash = p.impact = p.jumpBuffer = 0
   p.lines.length = 0
@@ -899,7 +928,7 @@ function finishRitual() {
       'win',
       'Isle 6 · The last breath',
       'The seventh chime',
-      '<p>The furnace falls into the clouds. Six bells finish ringing. On the ferry a woman takes the next step, eleven years after she lifted her foot.</p><p>Then a seventh bell begins to ring. Agathe taps twice. The bell answers in their father’s voice.</p>' +
+      '<p>Galena and her uncle release the rope. The furnace falls into the clouds with her father still at the lever. His plan worked. All six islands are safe.</p><p>Time starts again. On the ferry a woman takes the next step, eleven years after she lifted her foot.</p><p>High above them, a seventh bell answers Agathe’s two knocks. The clock kept one last recording of Dad.</p>' +
         btn('ascend', 'Follow the sound · Isle 7', 'primary') +
         btn('back', 'Stay on Isle 6') +
         btn('home', 'Return to title'),
@@ -933,7 +962,11 @@ function near() {
     return ['Cleanse crystal', 'clean']
   for (const item of s.items)
     if (distance(s, item.slice(1)) < 2.8)
-      return ['Take ' + item[0], 'item', item]
+      return [
+        item[0] === 'Scroll' ? 'Read Dad’s notebook' : 'Take ' + item[0],
+        'item',
+        item,
+      ]
   if (
     l.save &&
     distance(s, l.save) < 3 &&
@@ -964,7 +997,7 @@ function interact() {
       'win',
       'The seventh chime',
       'Two knocks',
-      '<p>Galena taps twice. A little brass tongue drops into her palm. The voice on it is faint.</p><p>“If you’re listening, spark, you got out. I was scared you’d wait for me on that step.”</p><p>She closes her hand. “I did, Dad. I’m going down now.”</p>' +
+      '<p>Galena taps twice. A little brass chime drops into her palm and plays her father’s goodbye.</p><p>“If you’re listening, spark, you got out. I was scared you’d wait for me on that step.”</p><p>She closes her hand. “I got out, Dad. We all did.”</p><p>Where should his chime ring from now on?</p>' +
         btn('keep', 'Keep the chime on your satchel', 'primary') +
         btn('send', 'Hang it on the ferry'),
     )
@@ -996,7 +1029,7 @@ function interact() {
       narrate(s, p, 'scroll')
       equip(1)
       save()
-      toast('Elemental scroll · Press I to read')
+      toast('Dad’s notebook · Press 2 for Fire')
     }
   }
   if (action === 'save') {
@@ -1124,7 +1157,7 @@ function usePower() {
   }
   if (s.spell === 2) {
     p.air = true
-    p.vy = 11.4
+    p.launchSpeed = p.vy = 11.4
     p.grace = 0
     p.jumpBuffer = 0
     p.inv = 0.35
@@ -1492,6 +1525,9 @@ window.onkeydown = (e) => {
       e.preventDefault()
       return
     }
+    if (k === 'KeyJ' && dialog === 'story') return act('back')
+    if (!s?.trial && k === 'KeyJ' && ['journal', 'pause'].includes(dialog))
+      return recap()
     if (dialog === 'archive' && ['ArrowLeft', 'ArrowRight', 'KeyI'].includes(k))
       return act(k === 'KeyI' ? 'journal' : k === 'ArrowLeft' ? 'prev' : 'next')
     if (dialog === 'lockbox' && k === 'KeyZ') return act('undo')
@@ -1534,6 +1570,7 @@ window.onkeydown = (e) => {
     return
   }
   if (k === 'KeyI') journal()
+  if (k === 'KeyJ') recap()
   if (k === 'KeyQ') heal()
   if (k === 'KeyH' && s.isle === 7 && !tuned(s))
     toast('Agathe points to bell ' + (hint(s) + 1) + ' from the left')
@@ -1597,7 +1634,7 @@ function move(dt) {
   p.focus = p.aim ? Math.min(0.6, p.focus + dt) : 0
   p.grace = p.air ? p.grace - dt : 0.11
   if (p.grace > 0 && p.jumpBuffer > 0) {
-    p.vy = 9
+    p.launchSpeed = p.vy = 9
     p.air = true
     p.jumpBuffer = 0
     p.grace = 0
@@ -1658,6 +1695,7 @@ function move(dt) {
           forwardStep((p.impact - dt) / p.contact))
       : 0
   const bearing = dodging ? p.dashHeading : heading
+  const impactSpeed = -p.vy
   world.movePlayer(
     s,
     p,
@@ -1665,7 +1703,10 @@ function move(dt) {
     Math.cos(bearing) * travel + drift * p.driftZ + lunge * Math.cos(p.angle),
     dt,
   )
-  if (wasAir && !p.air) p.landing = 0.19
+  if (wasAir && !p.air) {
+    p.landing = impactSpeed > 2.5 ? 0.26 : 0
+    p.impactWeight = clamp01(impactSpeed / 10)
+  }
   if (p.pendingSave && !p.air && !p.ride && !p.board?.slide) save()
   // Checkpoint the permanent landings along the long ascent, never a moving surface.
   if (s.isle === 5 && s.stairs && !s.pads[0] && !p.air && !p.ride) {
@@ -1748,7 +1789,7 @@ function hud() {
   if (bOpen) return
   if (r) {
     const [speaker, line] =
-      lines[r.key][Math.min(lines[r.key].length - 1, Math.floor(r.t / 4))]
+      lines[r.key][Math.min(lines[r.key].length - 1, Math.floor(r.t / 4.8))]
     set(
       '#cinema',
       '<header>' +
@@ -1841,7 +1882,8 @@ function hud() {
     '#hotbar',
     btn('heal', '<kbd>Q</kbd> Heal × ' + s.food) +
       (s.companion ? btn('wheel', '<kbd>Tab</kbd> ' + spells[s.spell]) : '') +
-      btn('journal', '<kbd>I</kbd> Inventory · Artifacts') +
+      btn('journal', '<kbd>I</kbd> Inventory') +
+      (s.trial ? '' : btn('story', '<kbd>J</kbd> Story')) +
       btn('pause', '<kbd>Esc</kbd> Pause'),
   )
   const b = s.foes.find((e) => e.boss && e.engaged && e.hp > 0)

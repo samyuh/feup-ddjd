@@ -35,10 +35,17 @@ Follow the gold diamond around the great crystal to find Agathe. Approach her to
 | Cycle unlocked mineral colors and perks | X during play or in Inventory. Click a mineral there to equip it directly |
 | Select element | Mouse wheel, hold Tab and hover, or use 1–3 |
 | Inventory, pause | I, Esc |
+| Story so far | J |
 | Inspect the Isle 5 board | E near the board |
 | Slide a stone | Click the stone and a highlighted square, or use 1–7 and the arrow keys |
 | Undo, reset, leave board | Z, R, Esc or E |
 | Advance dialogue or skip a purification scene | Enter |
+
+## Following the story
+
+You play as Galena. Her father was working at the foundry when the town broke apart. Find Agathe, the little flying stone who knows their family signal. Two knocks mean “I’m here.”
+
+Press **J** to pause and read Galena’s current goal, your next action and what she has discovered. Press **J** again to return. You can also find **Story so far** in Inventory and Pause. Continue a save to get a short reminder as play resumes.
 
 ## The seven isles
 
