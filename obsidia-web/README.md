@@ -11,7 +11,7 @@ npm start
 
 The game opens at [localhost:5173](http://localhost:5173) by default. Keep the terminal running. On later visits only `npm start` is needed. The game loads its art, models, audio and fonts locally.
 
-The browser edition uses the six original island FBX files, Galena’s animated mineral body and Agathe’s hovering crystal sphere. The title screen illustrates Isle 1. The game adds branching trees, ferns, poppies, windblown grasses, weathered stone, and directional shadows to the original island layouts. This is a Three.js adaptation with a third-person camera. Unity physics, scripted events, puzzle rules, enemy AI and cinematics are not reproduced exactly. The Unity project in [../obsdia-unity](../obsdia-unity/) remains independent.
+The browser edition uses the six original island FBX files, Galena’s animated mineral body and Agathe’s hovering crystal sphere. The title screen illustrates Isle 1. The game keeps the original island layouts and adds weathered masonry, modeled vegetation and directional shadows. This is a Three.js adaptation with a third-person camera. Unity physics, scripted events, puzzle rules, enemy AI and cinematics are not reproduced exactly. The Unity project in [../obsdia-unity](../obsdia-unity/) remains independent.
 
 The game defaults to **4K** with a 3840-pixel long edge (3840 × 2160 at 16∶9). Smaller screens show a downsampled frame. **Settings → Render resolution → Native** matches the display pixel density and can help on slower GPUs. Both modes use the same maps. The HUD uses scalable text and icons.
 
@@ -35,13 +35,19 @@ Chain three melee attacks to finish with a heavy strike. Dodge just before a mar
 
 Entering an island, resting at a save hub, cleansing a crystal, and choosing **Save & return to title** update this edition’s browser save. Use the same host, port and browser profile to continue. Earlier prototype saves are stored separately.
 
+## Environment models
+
+`src/botany.js` generates solid stems, leaves, fronds, petals and seed heads for eight plant types. `src/wood.js` sweeps tapered sections along curved trunks, roots and limbs. `src/foliage.js` groups plants by location and switches between detailed and simpler meshes with distance. `src/landscape.js` builds individual grass blades from the original Unity grass positions and additional samples on the path edges.
+
+[View the opening scene at 4K](screenshots/sky-realm.jpg)
+
 ## Build and verification
 
 Only the optional Unity import scripts need the sibling Unity project. The browser build, game and test suite are self-contained.
 
 - `npm run build` generates a static site in `dist/`. Serve it at the root of an HTTP server or use `npm run preview`.
-- Run `npx playwright install chromium` once, then `npm test`. The tests check melee combos, dodges, spell effects, the six entrances, camera-relative WASD, model facing, wall and ceiling contact, low steps, camera clearance, portal and switch heights, save reload, Agathe and the first portal transition. The browser test uses a stepped clock and direct placement for interaction tests. It checks every requested game image for 4K dimensions. Run `ULTRA=1 npm test` with hardware acceleration for the 3840 × 2160 check.
-- `python3 scripts/levels.py` regenerates the scene placement data and grass buffers from this project's Unity scenes and prefabs. The original island meshes load directly from `models/Islands/`. The stone texture and MP3s are browser conversions of the project's rock albedo and FMOD assets. Run `scripts/textures.sh` with FFmpeg to compile the title artwork, foliage, surfaces and emission masks. The 4096-pixel files include upscaled generated art and original 2K masks. The original rock albedo, shadow map and grass coverage map have native 4096 × 4096 resolution.
+- Run `npx playwright install chromium` once, then `npm test`. The tests check plant mesh closure and volume, melee combos, dodges, spell effects, the six entrances, camera-relative WASD, model facing, wall and ceiling contact, low steps, camera clearance, portal and switch heights, save reload, Agathe and the first portal transition. The browser test uses a stepped clock and direct placement for interaction tests. It checks every requested game image for 4K dimensions. Run `ULTRA=1 npm test` with hardware acceleration for the 3840 × 2160 check.
+- `python3 scripts/levels.py` regenerates the scene placement data and grass buffers from this project's Unity scenes and prefabs. The original island meshes load directly from `models/Islands/`. The stone texture and MP3s are browser conversions of the project's rock albedo and FMOD assets. Run `scripts/textures.sh` with FFmpeg to compile the title artwork, surfaces and emission masks. The 4096-pixel files include upscaled generated art and original 2K masks. The original rock albedo, shadow map and grass coverage map have native 4096 × 4096 resolution.
 - The 8192 × 4096 sky panorama is a pre-rendered cloud volume. A smaller copy supplies image-based lighting. Both files ship with the game. Regeneration is optional and requires CUDA and FFmpeg.
 
 ```sh

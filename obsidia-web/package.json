@@ -2,7 +2,7 @@
   "name": "obsidia-web",
   "version": "1.0.0",
   "scripts": {
-    "test": "node tests/collision.mjs && node tests/play.mjs",
+    "test": "node tests/botany.mjs && node tests/collision.mjs && node tests/play.mjs",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",

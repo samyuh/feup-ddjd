@@ -4,11 +4,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 // Dress the original column and facade edges. Anchoring vines to actual mesh
 // vertices keeps them attached to the irregular tops of the broken walls.
-export function ruins(group, island, isle, stone, card, random) {
+export function ruins(group, island, isle, stone, plant, random) {
   const V = (...a) => new T.Vector3(...a)
   const ivy = new T.Color(0x9ca36c)
   function trail(p, length, yaw, width = 0.55) {
-    card(5, p, length, yaw, Math.PI - 0.085, ivy, width)
+    plant('ivy', p, length, yaw, Math.PI - 0.085, ivy, width)
   }
   island.traverse((mesh) => {
     if (!mesh.isMesh || !mesh.visible || !/coluna|fachada/.test(mesh.name))
@@ -30,7 +30,8 @@ export function ruins(group, island, isle, stone, card, random) {
       const length = Math.min(p.y - box.min.y, 1.1 + 3.32 * random() ** 2)
       trail(p, length, a, 0.26 + 0.36 * random())
       trail(p, length * 0.72, a + 1.57, 0.38)
-      if (random() < 0.66) card(7, p, 0.33 + random() * 0.97, a, 0.28, ivy)
+      if (random() < 0.66)
+        plant('bramble', p, 0.33 + random() * 0.97, a, 0.28, ivy)
     }
   })
   if (isle !== 1) return
@@ -66,7 +67,8 @@ export function ruins(group, island, isle, stone, card, random) {
             const a = k * 0.785
             const p = V(x + Math.sin(a) * 1.1, y + 0.3, z + Math.cos(a) * 1.1)
             trail(p, 0.54 + random() * 1.76, a, 0.49)
-            if (y === top) card(7, p, 0.52 + random() * 0.57, a, 0.37, ivy)
+            if (y === top)
+              plant('bramble', p, 0.52 + random() * 0.57, a, 0.37, ivy)
           }
       }
     }
@@ -89,7 +91,7 @@ export function ruins(group, island, isle, stone, card, random) {
         block(x, y + 0.46, z - 1.5 + j, 1.73, 0.46, 0.99)
         const p = V(x + 0.71, y + 0.68, z - 1.5 + j)
         trail(p, 0.85 + random() * 2.72, 1.57, 0.52)
-        card(7, p, 0.72 + random() * 0.64, random() * 6, 0.22, ivy)
+        plant('bramble', p, 0.72 + random() * 0.64, random() * 6, 0.22, ivy)
       }
     }
   }

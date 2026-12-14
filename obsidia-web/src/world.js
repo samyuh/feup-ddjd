@@ -13,10 +13,11 @@ import boss from '../models/fire_boss_animation.fbx?url'
 import { levels, colors, agathe, objective, ready } from './campaign'
 import airSpider from '../models/mobspider_animation_air.fbx?url'
 import airBoss from '../models/air_boss_animation.fbx?url'
-const files = import.meta.glob(
-  '../models/{Islands,items}/**/*.fbx',
-  { query: '?url', import: 'default', eager: true },
-)
+const files = import.meta.glob('../models/{Islands,items}/**/*.fbx', {
+  query: '?url',
+  import: 'default',
+  eager: true,
+})
 const urls = Object.fromEntries(
   Object.entries(files).map(([k, v]) => [k.split('/').pop().slice(0, -4), v]),
 )

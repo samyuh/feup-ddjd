@@ -132,7 +132,19 @@ try {
   await page.waitForFunction(() =>
     document.querySelector('#quest').textContent.includes('Isle 2'),
   )
-  assert.ok(images.size >= 18)
+  const used = [...images].map((url) => new URL(url).pathname).sort()
+  assert.deepEqual(
+    used,
+    [
+      '/dawn.jpg',
+      '/firmament.jpg',
+      '/skylight.jpg',
+      '/stone.jpg',
+      ...['agathe', 'galena', 'gravel', 'limestone', 'moss', 'slate'].map(
+        (name) => '/maps/' + name + '.webp',
+      ),
+    ].sort(),
+  )
   for (const url of images) {
     const [w, h] = await page.evaluate(async (src) => {
       const img = new Image()

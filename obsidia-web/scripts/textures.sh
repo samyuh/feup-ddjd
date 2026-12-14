@@ -17,13 +17,7 @@ sheet(){
 }
 sheet surfaces moss limestone gravel slate &
 surfaces=$!
-sheet woodland pine ivy oats bramble &
-woodland=$!
-sheet foliage crown fern tuft poppy &
-foliage=$!
 compile "../obsdia-unity/Assets/Models/Textures/companion_emission_map.png" agathe
 compile "../obsdia-unity/Assets/Models/Textures/mc_emission_map 1.png" galena
 ffmpeg -y -loglevel error -i scripts/art/dawn.png -vf scale=4096:2304:flags=lanczos -q:v 1 -pix_fmt yuvj444p public/dawn.jpg
 wait "$surfaces"
-wait "$woodland"
-wait "$foliage"

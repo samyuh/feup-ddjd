@@ -136,38 +136,49 @@ const bend = `
  transformed+=base;`
 function blades(anchors, i, wind) {
   const geo = new T.InstancedBufferGeometry()
-  let points = []
+  // Six tapered, curved blades per clump. Triangular cross sections
+  // keep their thickness from all angles, even in the depth pass.
+  const points = [],
+    indices = []
   for (let j = 0; j < 6; j++) {
-    const a = j * 2.39,
+    const a = 2.399 * j,
       x = Math.cos(a),
       z = Math.sin(a)
-    points.push(
-      0.094 * x - 0.009 * z,
-      0,
-      0.094 * z + 0.009 * x,
-      0.094 * x + 0.009 * z,
-      0,
-      0.094 * z - 0.009 * x,
-      0.16 * x,
-      0.23 + 0.045 * j,
-      0.16 * z,
-    )
+    const length = 0.237 + 0.037 * j
+    const base = points.length / 3
+    for (let section = 0; section < 2; section++) {
+      const radius = 0.07 + 0.019 * section
+      const half = 0.009 - 0.002 * section
+      const y = section * 0.59 * length
+      points.push(
+        radius * x - z * half,
+        y,
+        radius * z + x * half,
+        radius * x + z * half,
+        y,
+        radius * z - x * half,
+        (radius + 0.005) * x,
+        y,
+        (radius + 0.005) * z,
+      )
+    }
+    const reach = 0.17 + 0.044 * Math.sin(j * 12.7)
+    points.push(reach * x, length, reach * z)
+    indices.push(base, base + 1, base + 2)
+    for (let k = 0; k < 3; k++) {
+      const b = base + k,
+        c = base + ((k + 1) % 3)
+      indices.push(b, b + 3, c, b + 3, c + 3, c, b + 3, base + 6, c + 3)
+    }
   }
   geo.setAttribute('position', new T.Float32BufferAttribute(points, 3))
-  geo.setAttribute(
-    'normal',
-    new T.Float32BufferAttribute(
-      points.map((_, j) => (j % 3 === 1 ? 1 : 0)),
-      3,
-    ),
-  )
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
   geo.setAttribute('anchor', new T.InstancedBufferAttribute(anchors, 3))
   const m = new T.MeshLambertMaterial({
-    side: T.DoubleSide,
     color: palette[i - 1],
   })
   const depth = new T.MeshDepthMaterial({
-    side: T.DoubleSide,
     depthPacking: T.RGBADepthPacking,
   })
   for (const mat of [m, depth])
@@ -184,7 +195,7 @@ function blades(anchors, i, wind) {
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <normal_fragment_begin>',
           `#include <normal_fragment_begin>
- normal=normalize(normal*faceDirection);`,
+ normal=normalize(normal*.36+mat3(viewMatrix)*vec3(0.,1.,0.));`,
         )
         shader.fragmentShader =
           'varying float shade;varying float rust;\n' +
@@ -276,7 +287,7 @@ export async function landscape(root, island, i) {
   const group = new T.Group()
   root.add(group)
   group.add(blades(anchors, i, wind))
-  const colliders = grove(
+  const { colliders, foliage } = grove(
     group,
     i,
     anchors,
@@ -286,10 +297,12 @@ export async function landscape(root, island, i) {
   )
   return {
     colliders,
-    update(t) {
+    update(t, player) {
+      foliage.update(player)
       wind.value = t
     },
     dispose() {
+      foliage.dispose()
       for (const mesh of group.children) {
         mesh.geometry.dispose()
         mesh.material.dispose()
