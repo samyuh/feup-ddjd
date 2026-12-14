@@ -303,7 +303,49 @@ function tuft(g, fine, grain) {
   }
 }
 
+// Tapered violet flower spikes follow the stonework in the sunlit clearings.
+function lupine(g, fine) {
+  for (let n = 0; n < (fine ? 4 : 2); n++) {
+    const a = spiral * n
+    const stem = g.stem(
+      V(),
+      radial(a, 0.22, 1 - 0.092 * n),
+      radial(a, 0.05),
+      0.009,
+      0x829c46,
+    )
+    for (let i = 0; i < 6; i++)
+      g.leaf(
+        stem(0.055 + i * 0.054),
+        a + i * spiral,
+        0.18,
+        0.11,
+        0.038,
+        0x85a359,
+        1,
+        0.065,
+        fine,
+      )
+    const buds = fine ? 24 : 11
+    for (let i = 0; i < buds; i++) {
+      const t = i / buds
+      g.leaf(
+        stem(0.6 + t * 0.39),
+        a + i * spiral,
+        0.071 - 0.037 * t,
+        0.063,
+        fine ? 0.044 : 0.056,
+        t > 0.76 ? 0xffcdf6 : t > 0.29 ? 0xc17aff : 0x7541e8,
+        1.3 + t * 0.68,
+        0.008,
+        false,
+      )
+    }
+  }
+}
+
 const species = {
+  lupine,
   crown: (g, f) => broadleaf(g, f, false),
   bramble: (g, f) => broadleaf(g, f, true),
   pine,

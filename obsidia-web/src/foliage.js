@@ -18,6 +18,16 @@ function materials(wind) {
    vec3 transformed=position+position.y*position.y*vec3(.044*sin(sway),0.,.048*cos(sway*.85));`,
         )
       if (mat === visible) {
+        // Ease nearby leaves down as they cross the lens. Keep their shadows
+        // in place, and keep plants at Galena's feet at their full height.
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <project_vertex>',
+          `
+          vec3 anchorView=(modelViewMatrix*instanceMatrix[3]).xyz;
+          transformed*=smoothstep(.82,2.4,length(anchorView));
+          #include <project_vertex>
+        `,
+        )
         shader.defines = { ...shader.defines, USE_UV: 1 }
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <color_fragment>',
@@ -68,7 +78,7 @@ export function vegetation(group, wind) {
     const models = new Map()
     const cells = []
     for (const { name, entries } of batches.values()) {
-      const low = ['fern', 'poppy', 'tuft', 'oats'].includes(name)
+      const low = ['fern', 'lupine', 'poppy', 'tuft', 'oats'].includes(name)
       if (!models.has(name))
         models.set(name, [modelPlant(name, false), modelPlant(name, true)])
       const [far, near] = models.get(name)

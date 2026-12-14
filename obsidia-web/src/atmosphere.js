@@ -97,20 +97,20 @@ void main(){
  bloom/=12.;
  if(z<clipping.y*.97){
   c*=occlusion(z);
-  float veil=1.-exp(-.009*max(distanceToSurface-3.,0.)-.000043*distanceToSurface*distanceToSurface);
-  vec3 mist=mix(vec3(.179,.16,.216),vec3(.75,.35,.17),pow(mu,6.));
+  float veil=1.-exp(-.0025*max(distanceToSurface-4.,0.)-.0000085*distanceToSurface*distanceToSurface);
+  vec3 mist=mix(vec3(.172,.122,.29),vec3(.34,.16,.193),pow(mu,9.));
   c=mix(c,mist,veil);
  }
- float haze=.038+.14*pow(mu,4.)+.64*pow(mu,24.);
- c+=vec3(1.,.51,.22)*haze*shafts.a;
+ float haze=.014+.056*pow(mu,5.)+.145*pow(mu,32.);
+ c+=vec3(1.,.46,.18)*haze*shafts.a;
  c+=.072*shafts.rgb+.115*bloom;
  float vignette=dot(coord-.5,coord-.5);
  c*=1.08-.84*vignette;
  // Keep the shadows cool and retain the warm highlights.
- c=mix(vec3(dot(c,vec3(.26,.64,.10))),c,.88);
+ c=mix(vec3(dot(c,vec3(.26,.64,.10))),c,1.04);
  gl_FragColor=vec4(c,1.);
  #include <tonemapping_fragment>
- gl_FragColor.rgb+=vec3(.007,.006,.012)*exp(-9.*gl_FragColor.g);
+ gl_FragColor.rgb+=vec3(.003,.005,.012)*exp(-9.*gl_FragColor.g);
  #include <colorspace_fragment>
  gl_FragColor.rgb+=(dither()-.5)/255.;
 }`

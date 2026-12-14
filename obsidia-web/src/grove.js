@@ -1,3 +1,4 @@
+import { arcade } from './arcade'
 import { timber, barkMaterial } from './wood'
 import { ruins } from './ruins'
 import * as T from 'three'
@@ -10,15 +11,15 @@ const pi = Math.PI
 const stands = [
   [
     [17, 8, 1.08],
-    [12, -3, 1.65],
-    [17, 0.85, 1.35],
-    [23, -4, 1.52],
+    [12, 1, 1.38],
+    [16, 5, 1.22],
+    [24, -7, 1.17],
     [21, -11, 1.5, true],
     [17, -17, 1.1, true],
     [19, -16, 0.71, true],
-    [12, -21, 1.37, true],
+    [13, -23, 1.12, true],
     [9, -22, 0.85, true],
-    [5, -11, 0.82, true],
+    [4, -22, 0.82, true],
     [-13, -18, 1.13, true],
     [-23, -14, 0.95, true],
     [-12, 6, 1.38, true],
@@ -257,24 +258,30 @@ export function grove(group, isle, anchors, wind, stone, island) {
         patch > 1.64
           ? 'fern'
           : patch < -1.79
-            ? 'poppy'
+            ? patch < -2.04
+              ? 'lupine'
+              : 'poppy'
             : n < 0.11
               ? 'oats'
               : 'tuft'
       const size =
         kind === 'fern'
           ? 0.44 + random() * 0.51
-          : kind === 'poppy'
-            ? 0.21 + random() * 0.23
-            : 0.31 + random() * 0.24
+          : kind === 'lupine'
+            ? 0.38 + random() * 0.29
+            : kind === 'poppy'
+              ? 0.21 + random() * 0.23
+              : 0.31 + random() * 0.24
       const tint = new T.Color(
         kind === 'fern'
           ? 0xc4d29a
-          : kind === 'poppy'
-            ? 0xffceac
-            : kind === 'oats'
-              ? 0xd5cc92
-              : canopies[isle - 1],
+          : kind === 'lupine'
+            ? 0xffedff
+            : kind === 'poppy'
+              ? 0xffceac
+              : kind === 'oats'
+                ? 0xd5cc92
+                : canopies[isle - 1],
       )
       plant(kind, base, size, a, 0.16, tint, kind === 'fern' ? 1.32 : 1)
       if (kind === 'tuft' || kind === 'oats')
@@ -310,6 +317,7 @@ export function grove(group, isle, anchors, wind, stone, island) {
   const walls = ruins(group, island, isle, stone, plant, random)
   const colliders = walls ? [walls] : []
   if (isle === 1) {
+    colliders.push(arcade(group, island, stone, plant, random))
     // Weathered outcrops along the broken outer edge of the first island.
     const ledges = []
     for (const [x, z, r] of [

@@ -5,18 +5,18 @@ export { levels }
 export const spells = ['Obsidian', 'Fire', 'Air'],
   colors = ['#ba8bff', '#ff6932', '#48e8ff']
 export const minerals = [
-  { name: 'Prism', color: '#cca2ff', perk: 'Reflect your element' },
+  { name: 'Prism', color: '#cca2ff', perk: 'Matches Agathe’s element' },
   {
     name: 'Garnet',
     color: '#eb355d',
-    perk: 'Heavy strikes deal 15 extra damage',
+    perk: '+15 heavy strike damage',
   },
   {
     name: 'Malachite',
     color: '#20df96',
-    perk: 'Mushrooms heal 20 more health',
+    perk: '+20 HP per mushroom',
   },
-  { name: 'Citrine', color: '#ffc33e', perk: 'Reload in one second' },
+  { name: 'Citrine', color: '#ffc33e', perk: '1 second reload' },
 ]
 export function available(s) {
   const pads = s.isle === 1 ? s.pads : s.history[1]?.pads
@@ -60,8 +60,8 @@ export function arrive(i, prior) {
     x,
     y,
     z,
-    yaw: i === 1 && !prior ? -2.195 : Math.atan2(-x, -z),
-    pitch: 0.035,
+    yaw: i === 1 && !prior ? -2.26 : Math.atan2(-x, -z),
+    pitch: i === 1 && !prior ? -0.085 : 0.035,
     history,
     hp: prior?.hp ?? 100,
     mana: prior?.mana ?? 6,

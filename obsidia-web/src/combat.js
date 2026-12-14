@@ -5,9 +5,10 @@ const strikeNames = ['light_attack', 'medium_attack', 'heavy_attack']
 export function beginMelee(p) {
   p.combo = p.chain > 0 ? (p.combo + 1) % 3 : 0
   p.chain = 0.97
-  p.attack = [0.35, 0.43, 0.64][p.combo]
+  p.attack = p.swingTime = [0.39, 0.48, 0.68][p.combo]
   p.motion = strikeNames[p.combo]
-  p.impact = [0.13, 0.18, 0.28][p.combo]
+  p.impact = p.contact = [0.157, 0.217, 0.34][p.combo]
+  p.stepIn = 0
   p.queued = false
 }
 export function strikeTargets(s, p, canSee) {
@@ -29,88 +30,127 @@ export const attacks = {
   quake: 'Fault line',
   vortex: 'Crosswind',
 }
-export function planAttack(s, e, follow = false) {
+export const dodgeDuration = 0.285
+export const perfectWindow = 0.31
+export const dashDistance = 3.45
+export const clamp01 = (x) => Math.min(1, Math.max(0, x))
+export function dashProgress(remaining) {
+  const t = clamp01(1 - remaining / dodgeDuration)
+  // Ease out of the sidestep without changing its distance at low frame rates.
+  return 1 - (1 - t) ** 2 * (1 + 0.65 * t)
+}
+export function sidestep(s, p, forward, right) {
+  if (p.dodge > 0) return false
+  p.dashFrom = { x: s.x, y: s.y, z: s.z }
+  p.impact = p.attack = p.dodgeBuffer = 0
+  p.queued = false
+  p.dashHeading = s.yaw - Math.atan2(right, forward)
+  p.dash = dodgeDuration
+  p.inv = Math.max(p.inv, 0.34)
+  p.dodge = 0.84
+  p.evade = perfectWindow
+  return true
+}
+export function planAttack(s, e, follow = false, ground = () => s.y) {
   const rage = e.boss && e.hp <= e.max * 0.5
   if (!follow) e.round = (e.round || 0) + 1
-  const far = range(s, e) > 5.6
   const fire = s.isle === 3
-  const kind = !e.boss
-    ? 'bite'
-    : follow
-      ? fire
-        ? 'quake'
-        : 'vortex'
-      : e.round % 2 === 1 && !far
-        ? 'slam'
-        : fire
-          ? e.round % 2
-            ? 'quake'
-            : 'meteor'
-          : e.round % 2
-            ? 'vortex'
-            : 'gale'
+  let kind = 'bite'
+  if (e.boss) {
+    if (!follow && e.round % 2 === 0) kind = fire ? 'meteor' : 'gale'
+    else if (!follow && range(s, e) < 5.6) kind = 'slam'
+    else kind = fire ? 'quake' : 'vortex'
+  }
   const duration = follow
-    ? 0.86
+    ? 0.93
     : {
-        bite: 0.69,
-        slam: 0.99,
-        meteor: 1.55,
-        gale: 1.26,
-        quake: 1.15,
+        bite: 0.76,
+        slam: 1.13,
+        meteor: 1.62,
+        gale: 1.34,
+        quake: 1.28,
         vortex: 1.35,
-      }[kind] * (rage ? 0.82 : 1)
+      }[kind] * (rage ? 0.87 : 1)
   e.wait = duration
   e.heading = Math.atan2(s.x - e.x, s.z - e.z)
+  e.release = null
   const target = {
     x: s.x,
     y: s.y,
     z: s.z,
-    r: e.boss ? 2.45 : 1.65,
+    r: e.boss ? 2.45 : 1.56,
     duration,
     kind,
+    second: follow,
     follow: rage && !follow && e.round % 2 === 0,
   }
-  const angle =
-    e.heading + (kind === 'meteor' || kind === 'vortex' ? Math.PI / 2 : 0)
-  if (kind === 'slam') {
-    // The blow stays within arm's reach, even if Galena retreats.
-    const reach = Math.min(3.2, Math.hypot(s.x - e.x, s.z - e.z))
-    target.x = e.x + reach * Math.sin(angle)
-    target.z = e.z + reach * Math.cos(angle)
-    target.r = 3
-  } else if (kind !== 'bite') {
-    target.r = kind === 'meteor' ? 2.45 : 1.95
-    const gap = kind === 'meteor' ? 4 : 3.2
-    target.extra = (
-      kind === 'meteor' || kind === 'gale' ? [-1, 1] : [-2, -1, 1, 2]
-    ).map((i) => ({
-      x: s.x + i * gap * Math.sin(angle),
-      z: s.z + i * gap * Math.cos(angle),
+  if (kind === 'slam' || kind === 'bite') {
+    const reach = Math.min(
+      kind === 'slam' ? 3.15 : 1.3,
+      Math.hypot(s.x - e.x, s.z - e.z),
+    )
+    target.x = e.x + reach * Math.sin(e.heading)
+    target.z = e.z + reach * Math.cos(e.heading)
+    if (kind === 'slam') target.r = 2.92
+  } else if (kind === 'meteor') {
+    target.extra = [-1, 1].map((side) => ({
+      x: s.x + side * 4.45 * Math.cos(e.heading),
       y: s.y,
-      r: kind === 'meteor' ? 2 : 1.9,
+      z: s.z - side * 4.45 * Math.sin(e.heading),
+      r: 1.95,
     }))
+  } else {
+    target.angle = e.heading + (kind === 'vortex' ? Math.PI / 2 : 0)
+    target.half = kind === 'vortex' ? 6.4 : 5.2
+    target.r = kind === 'quake' ? 1.65 : 1.82
+  }
+  for (const zone of impacts(target)) {
+    const h = ground(zone.x, s.y + 0.15, zone.z)
+    zone.y = Number.isFinite(h) && Math.abs(s.y - h) < 5 ? h : e.y
   }
   e.target = target
 }
-export const impacts = (target) => [target, ...(target.extra || [])]
+export const impacts = (a) => [a, ...(a.extra || [])]
+// Capsules for lanes and circles for pits. The floor shader uses this same distance.
+export function contains(zone, point, slack = 0) {
+  let dx = point.x - zone.x,
+    dz = point.z - zone.z
+  if (zone.half) {
+    const u = Math.sin(zone.angle),
+      v = Math.cos(zone.angle)
+    const along = Math.max(-zone.half, Math.min(zone.half, u * dx + v * dz))
+    dx -= along * u
+    dz -= along * v
+  }
+  return (
+    Math.hypot(dx, dz) <= zone.r + slack &&
+    Math.abs(point.y - zone.y) < (zone.kind === 'quake' ? 1.12 : 2.55)
+  )
+}
+export const danger = (a, point) => impacts(a).some((z) => contains(z, point))
+export const isOpen = (e) => e.stun > 0 || (e.recover > 0 && !e.next)
 export function resolveAttack(s, p, e) {
   const a = e.target
+  e.release = a
   e.target = null
-  e.wait = e.boss && e.hp <= e.max * 0.5 ? 1.04 : 1.58
-  e.recover = e.boss ? 0.48 : 0.35
-  const threatened = impacts(a).some((zone) => range(s, zone) < zone.r + 0.1)
-  if (
-    p.dodge > 0.78 &&
-    impacts(a).some((zone) => range(p.dashFrom || s, zone) < zone.r + 0.25)
-  ) {
+  e.next = !!a.follow
+  e.recover = e.recovery = a.follow
+    ? 0.33
+    : e.boss
+      ? e.enraged
+        ? 0.61
+        : 0.82
+      : 0.44
+  e.wait = e.recover + (a.follow ? 0 : e.enraged ? 0.54 : 0.95)
+  if (p.evade > 0 && p.dashFrom && danger(a, p.dashFrom)) {
     s.mana = Math.min(6, s.mana + 2)
     s.ammo = 6
-    p.reload = 0
+    p.reload = p.evade = 0
     p.counter = 2
-    p.dodge = 0.38
+    p.dodge = 0.28
     return 'evade'
   }
-  if (!threatened || p.inv > 0) return 'miss'
+  if (!danger(a, s) || p.inv > 0) return 'miss'
   if (p.shield > 0) {
     p.shield = 0
     p.counter = 2
@@ -119,7 +159,7 @@ export function resolveAttack(s, p, e) {
   }
   s.hp = Math.max(0, s.hp - (e.boss ? 22 : 12))
   p.inv = 0.6
-  p.hurt = 0.29
+  p.hurt = 0.32
   return 'hit'
 }
 export function damage(e, n) {
@@ -137,7 +177,8 @@ export function loadShot(s, p, aim) {
   if (!s.ammo || p.reload > 0) return
   const critical = aim && p.focus >= 0.6
   s.ammo--
-  p.attack = critical ? 0.5 : 0.31
+  p.attack = p.swingTime = critical ? 0.5 : 0.31
+  p.stepIn = 0
   p.motion = '08_block'
   p.channel = p.attack
   p.focus = 0
@@ -146,6 +187,9 @@ export function loadShot(s, p, aim) {
 }
 export function interrupt(e) {
   if (e.hp <= 0 || e.resist > 0) return false
+  e.next = false
+  e.release = null
+  e.recover = 0
   e.stun = e.boss ? 0.65 : 1.35
   e.target = null
   e.wait = 0.74

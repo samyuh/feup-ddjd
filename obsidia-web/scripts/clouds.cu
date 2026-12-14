@@ -22,8 +22,8 @@ D float density(cudaTextureObject_t t,V p,int detail){
  p.x+=.22*p.y;
  float large=noise(t,p*.27f);
  float cover=large*.63f+noise(t,p*.56f)*.37f;
- float mask=cover-.641f-.55f*sat((height-2.3f)*.7f);
- mask+=.8f*sat((-height-1.3f)*.39f)-.31f*sat((3.2f-sqrtf(p.x*p.x+p.z*p.z))*.46f);
+ float mask=cover-.594f-.55f*sat((height-2.3f)*.7f);
+ mask+=.8f*sat((-height-.72f)*.49f)-.31f*sat((3.2f-sqrtf(p.x*p.x+p.z*p.z))*.46f);
  if(mask<-.28)return 0;
  float a=.31f;
  for(int k=0;k<detail;k++){
@@ -52,10 +52,10 @@ __global__ void render(cudaTextureObject_t tex,uchar3 *image,int width,int first
  V dir={cosf(angle)*cosf(lat),sinf(lat),sinf(angle)*cosf(lat)};
  V sun={-.6524f,.3f,-.696f};
  float mu=sat(dir.x*sun.x+dir.y*sun.y+dir.z*sun.z);
- float haze=expf(-3.7f*fabsf(dir.y));
- V mist=mix({.87f,.52f,.45f},{2.5f,1.12f,.44f},powf(mu,5));
- V sky=mix({.035f,.055f,.145f},mist,haze);
- sky=sky+V{1,.54f,.22f}*(powf(mu,15)*.7f+powf(mu,160)*2+powf(mu,760)*3);
+ float haze=expf(-4.9f*fabsf(dir.y));
+ V mist=mix({.39f,.20f,.44f},{1.35f,.48f,.25f},powf(mu,5));
+ V sky=mix({.028f,.033f,.16f},mist,haze);
+ sky=sky+V{1,.42f,.17f}*(powf(mu,15)*.23f+powf(mu,160)*1.1f+powf(mu,760)*3);
  if(dir.y>0){ V c=dir*(3.4f/(dir.y+.08f)); c.x*=.45f;c.y+=.36f*c.x;float w=0,a=.53f;for(int j=0;j<7;j++){w+=a*noise(tex,c);c=c*2.045f;a*=.51f;} sky=mix(sky,V{1.05f,.52f,.36f},sat((w-.54f)*1.12f)*ease(dir.y*3));}
  float trans=1;
  V radiance={0,0,0};
@@ -64,14 +64,14 @@ __global__ void render(cudaTextureObject_t tex,uchar3 *image,int width,int first
  for(float d=.32f+step*seed;d<23&&trans>.003f;){
  V p=dir*d;
  if(p.y>4.1f||p.y< -4.7f)break;
- float rho=density(tex,p,7)*ease((d-.32f)*.9f)*ease((.999f-mu)*50.f);
+ float rho=density(tex,p,7)*ease((d-.32f)*.9f)*ease((.99965f-mu)*195.f);
  step=.0045f+d*.0016f;
  if(rho>.0001f){
  float visibility=shadow(tex,p,sun);
  float h=sat((p.y+2.35f)*.34f);
- V amb=mix({.075f,.058f,.109f},{.168f,.144f,.243f},h)*(.65f+.35f*(1-rho));
- V light=amb+V{2.25f,.84f,.33f}*(visibility*(.68f+1.4f*powf(mu,12)+3*powf(mu,72)));
- light=mix(light,mist,1-expf(-d*.022f));
+ V amb=mix({.042f,.039f,.12f},{.106f,.095f,.27f},h)*(.65f+.35f*(1-rho));
+ V light=amb+V{2.36f,.79f,.43f}*(visibility*(.68f+1.4f*powf(mu,12)+3*powf(mu,72)));
+ light=mix(light,mist,1-expf(-d*.013f));
  float alpha=1-expf(-rho*step*15.0f);
  radiance=radiance+light*(trans*alpha);
  trans*=1-alpha;

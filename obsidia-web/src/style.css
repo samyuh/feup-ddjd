@@ -1024,6 +1024,12 @@ main.ritual > div:not(#cinema) {
   display: block;
   font: 400 12px/1.4 Inter;
 }
+.mineral span {
+  display: block;
+  color: #fff1d2;
+  margin: 0.28em 0 0 2.25em;
+  font-weight: 400;
+}
 .mineral {
   font-size: 12px;
   margin: 8px 0;
@@ -1049,4 +1055,110 @@ main.ritual > div:not(#cinema) {
 }
 #board button[data-cell] {
   padding: 0;
+}
+main.duel #quest,
+main.duel #hotbar {
+  display: none;
+}
+#cue:not(:empty),
+#focus:not(:empty) {
+  font: 600 clamp(13px, 1.7vh, 28px) var(--serif);
+  color: #fff1d2;
+  letter-spacing: 0.06em;
+  text-shadow:
+    0 2px 6px #0f0b20,
+    0 1px 3px #000;
+}
+#cue:not(:empty) {
+  bottom: 5%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.65em 2.4em 0.8em;
+  min-width: 16em;
+  text-align: center;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #100e1feb 15%,
+    #100e1feb 85%,
+    transparent
+  );
+}
+#cue small {
+  display: block;
+  color: #ffdd98;
+  font: 400 0.94em Inter;
+  margin-top: 0.32em;
+  letter-spacing: 0;
+}
+#cue.danger:before,
+#cue.evade:before,
+#cue.clear:before {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 8%;
+  width: 84%;
+  height: 3px;
+  background: #ff9358;
+  box-shadow: 0 0 10px #ff7035;
+  transform: scaleX(var(--charge));
+  transform-origin: left;
+}
+#cue.evade:before {
+  background: #fff5a2;
+  box-shadow: 0 0 12px #ffd340;
+}
+#cue.clear:before {
+  background: #9cd8cf;
+  box-shadow: none;
+}
+#cue.clear small,
+#cue.open {
+  color: #93f3d9;
+}
+#cue.evade small {
+  font-weight: bold;
+  color: #fff4af;
+}
+#focus:not(:empty) {
+  top: 5%;
+  right: 3.2%;
+  font: 400 clamp(12px, 1.38vh, 24px) Inter;
+}
+.duel #voice:not(:empty) {
+  bottom: 19vh;
+}
+.duel #boss:not(:empty) {
+  background: linear-gradient(90deg, transparent, #0b0c1aab, transparent);
+  width: min(42vw, 520px);
+}
+.duel #boss .bar {
+  position: relative;
+}
+.duel #boss .bar:after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: 50%;
+  width: 2px;
+  background: #ffe8b6;
+}
+#toast.controls {
+  top: auto;
+  bottom: 2.1vh;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #130e1fda 12%,
+    #130e1fda 88%,
+    transparent
+  );
+  padding: 0.8em 3em;
+  border: 0;
+  box-shadow: none;
+}
+main:has(#toast.controls:not(:empty)) #hotbar {
+  display: none;
 }

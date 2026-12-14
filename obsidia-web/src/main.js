@@ -19,7 +19,13 @@ import {
   hitShot,
   attacks,
   powers,
-  impacts,
+  danger,
+  isOpen,
+  perfectWindow,
+  sidestep,
+  dashDistance,
+  dashProgress,
+  clamp01,
 } from './combat'
 import './style.css'
 import {
@@ -189,6 +195,7 @@ function hide() {
 }
 function toast(text) {
   clearTimeout(toastTimer)
+  $('#toast').classList.toggle('controls', text.startsWith('WASD'))
   $('#toast').textContent = text
   toastTimer = setTimeout(() => ($('#toast').textContent = ''), 2400)
 }
@@ -277,6 +284,9 @@ function wheel() {
   })
 }
 function act(a) {
+  // The title button retains keyboard focus until the scene is ready.
+  // Ignore a second activation while meshes and the collision world load.
+  if (dialog === 'loading') return
   audio()
   play()
   if (a === 'sound') {
@@ -372,6 +382,7 @@ function guide() {
     [
       ['Move / run', 'WASD / Shift'],
       ['Camera', 'Mouse or arrows'],
+      ['Lock target / release', 'L or middle click'],
       ['Capture mouse', 'Click the scene'],
       ['Jump / dash', 'Space / V or Ctrl'],
       ['Interact / use health', 'E / Q'],
@@ -382,7 +393,7 @@ function guide() {
       ['Reload Agathe', 'R'],
       ['Elemental power', 'C · 3 mana'],
       ['Cycle elements', 'Mouse wheel'],
-      ['Change mineral', 'X or inventory'],
+      ['Cycle mineral bonus', 'X or inventory'],
       ['Inspect board', 'E · near stones'],
       ['Move stone', 'Select and click, or 1–7 and arrows'],
       ['Undo / reset board', 'Z / R'],
@@ -390,7 +401,8 @@ function guide() {
     ]
       .map(([k, v]) => '<div class="row">' + k + '<kbd>' + v + '</kbd></div>')
       .join('') +
-      '<h3>Combat</h3><p>Click three times in rhythm to finish with a heavy strike and recover mana. Dodge with V just before impact to empower your next strike. Hold right click over a foe until the reticle closes, then left click to interrupt its attack. F shoots at the nearest visible foe or straight ahead. Aim anywhere with right click. R reloads six shards. A perfect dodge refills the magazine.</p><h3>Elemental powers</h3><p>C spends three mana. Stoneguard absorbs the next hit and primes a counter. Sunburst ignites nearby foes. Sky vault launches you upward, even in midair.</p><p>Charged shots and Air stagger foes. Wardens briefly resist further interrupts. Watch for the second impact below half health.</p>' +
+      '<h3>Galena’s minerals</h3><p>Each Isle 1 switch equips a new mineral. Press X to cycle through the colors and their passive bonuses. Press I to choose one. Agathe keeps her element when you switch minerals.</p>' +
+      '<h3>Combat</h3><p>Stay outside marked circles and lanes. Press V when the warning turns gold to dodge and prime a counter. Watch for both hits of a paired attack. When you see Opening, strike for 10 extra damage. Chain three clicks to finish with a heavy strike and recover mana. Hold right click over a foe until the reticle closes, then left click to interrupt its attack. F prioritizes the locked target, then the nearest visible foe, then fires straight ahead. Aim anywhere with right click. R reloads six shards. A perfect dodge refills the magazine.</p><h3>Elemental powers</h3><p>C spends three mana. Stoneguard absorbs the next hit and primes a counter. Sunburst ignites nearby foes. Sky vault launches you upward, even in midair.</p><p>Charged shots and Air stagger foes. Wardens briefly resist further interrupts. Watch for the second impact below half health.</p>' +
       '<p>Follow the gold diamond to Agathe. Step on the switches to awaken the portal. Use the lifts and moving platforms to reach higher ground. Press E at a save hub to rest.</p>' +
       btn('back', 'Return', 'primary'),
     s ? 'pause' : '',
@@ -414,7 +426,11 @@ function journal() {
         ? '<p>Elemental scroll · Fire burns air creatures. Air disrupts fire creatures.</p>'
         : '') +
       btn('heal', 'Use mushroom') +
-      '<h3>Minerals · X</h3><div class="minerals">' +
+      '<h3>Galena’s minerals</h3><p>' +
+      (available(s).length === 1
+        ? 'Step on the switches on Isle 1 to unlock more colors and passive bonuses.'
+        : 'Press <kbd>X</kbd> or choose a mineral below. Its bonus stays active until you switch. Agathe keeps her element.') +
+      '</p><div class="minerals">' +
       minerals
         .map((m, i) => {
           const has = available(s).includes(i)
@@ -429,6 +445,7 @@ function journal() {
             (has ? '' : 'disabled') +
             '><i></i><span>' +
             m.name +
+            (s.mineral === i ? ' · Equipped' : '') +
             '<small>' +
             (has ? m.perk : 'Isle 1 · Switch ' + i) +
             '</small></span></button>'
@@ -452,6 +469,20 @@ function journal() {
 async function start(state) {
   modal('loading', 'Obsidia', 'Isle ' + state.isle, '')
   s = state
+  // Keep old checkpoints playable. Early saves stored warning circles without
+  // the timing or heading needed to resume a committed strike.
+  for (const e of s.foes) {
+    if (
+      (e.target || e.recover > 0) &&
+      (!Number.isFinite(e.heading) ||
+        !(e.target ? e.target.duration : e.recovery))
+    ) {
+      e.target = e.release = null
+      e.next = false
+      e.recover = 0
+      e.wait = 1.15
+    }
+  }
   s.memories ??= []
   s.ammo ??= 6
   s.mineral ??= 0
@@ -490,6 +521,11 @@ async function start(state) {
       attack: 0,
       dash: 0,
       dodge: 0,
+      evade: 0,
+      dodgeBuffer: 0,
+      pauseHit: 0,
+      lock: null,
+      manualCamera: 0,
       inv: 0,
       combo: 0,
       chain: 0,
@@ -501,7 +537,8 @@ async function start(state) {
       aim: false,
     }
     narrate(s, p, s.isle)
-    const ground = world.floor(s.x, s.y, s.z)
+    const entrance = s.isle === 1 && Math.hypot(s.x - 23.5, s.z - 2.6) < 1.4
+    const ground = world.floor(s.x, entrance ? Math.max(s.y, 52.2) : s.y, s.z)
     if (ground > 35) s.y = ground
     else {
       const entry = levels[s.isle - 1].portals[s.isle === 1 ? 2 : s.isle - 1]
@@ -755,7 +792,17 @@ function changeMineral(i) {
   p.tuning = 0.56
   world.ripple(s, tint(s), 2.1)
   play('briNote4_1', 0.84 + i * 0.12)
-  feedback(minerals[i].name)
+  if (dialog !== 'journal') feedback(minerals[i].name)
+}
+function cycleMineral() {
+  const options = available(s)
+  if (options.length === 1) {
+    if (dialog !== 'journal')
+      toast('X changes mineral bonuses · Unlock one at an Isle 1 switch')
+    return
+  }
+  changeMineral(options[(options.indexOf(s.mineral) + 1) % options.length])
+  if (dialog === 'journal') journal()
 }
 function equip(i) {
   if (!s.companion || i < 0 || i >= s.powers || s.spell === i) return
@@ -851,13 +898,17 @@ function usePower() {
   feedback(powers[s.spell])
 }
 function attack(magic) {
-  if (p.attack > 0) {
-    if (!magic && p.attack < 0.22) p.queued = true
+  if (p.attack > 0 || p.dash > 0) {
+    if (Math.max(p.attack, p.dash) < 0.22) p.queued = magic ? 'shot' : 'melee'
     return
   }
   if (magic) {
     if (!s.companion) return
-    let target = p.aim ? null : closest(27)
+    let target = p.aim
+      ? null
+      : p.lock && world.canSee(s, p.lock)
+        ? p.lock
+        : closest(27)
     if (!p.aim && s.isle === 4 && s.scroll) {
       // Quick cast assists the closest visible unlit lantern. Manual fire uses the reticle.
       target = lanterns
@@ -876,8 +927,15 @@ function attack(magic) {
     return
   }
   beginMelee(p)
-  const e = closest(4.5)
-  if (e) p.angle = Math.atan2(e.x - s.x, e.z - s.z)
+  const e =
+    p.lock && dist(p.lock) < 5.2 && world.canSee(s, p.lock)
+      ? p.lock
+      : closest(5.2)
+  if (e) {
+    p.angle = Math.atan2(e.x - s.x, e.z - s.z)
+    if (!p.air)
+      p.stepIn = Math.min(1.05, Math.max(0, dist(e) - (e.boss ? 3.58 : 1.68)))
+  }
   play(
     ['galena_lightattack', 'galena_mediumattack', 'galena_heavyattack'][
       p.combo
@@ -887,10 +945,13 @@ function attack(magic) {
 function swing() {
   const enemies = strikeTargets(s, p, world.canSee)
   if (enemies.length) {
+    p.pauseHit = p.combo === 2 ? 0.055 : 0.023
     for (const e of enemies) {
       damage(
         e,
-        [17, 23, s.mineral === 1 ? 54 : 39][p.combo] + (p.counter > 0 ? 24 : 0),
+        [17, 23, s.mineral === 1 ? 54 : 39][p.combo] +
+          (p.counter > 0 ? 24 : 0) +
+          (isOpen(e) ? 10 : 0),
       )
       if ((p.combo === 2 || p.counter > 0) && !e.boss) {
         e.stun = 0.85
@@ -924,8 +985,10 @@ function approach(e, d, dt) {
   const angle = Math.atan2(s.x - e.x, s.z - e.z)
   const side = e.round % 2 ? 1 : -1
   const circling = e.boss && d < 6
+  e.speed = (e.speed || 0) + (1 - (e.speed || 0)) * (1 - Math.exp(-dt * 9))
   const speed =
-    (e.boss ? (circling ? 2.45 : e.enraged ? 4.7 : 3.55) : 3.25) * dt
+    (e.boss ? (circling ? 2.45 : e.enraged ? 4.7 : 3.55) : 3.25) * dt * e.speed
+  e.pace = 0.6 + 0.55 * e.speed
   // Keep the leg span clear of Galena while circling. Close for a melee
   // windup and give her room again before a ranged cast.
   const orbit = e.round % 2 ? 5.15 : 4.05
@@ -942,7 +1005,11 @@ function approach(e, d, dt) {
     const x = e.x + Math.sin(angle + offset) * speed,
       z = e.z + Math.cos(angle + offset) * speed
     const y = world.floor(x, e.y, z)
-    if (y > e.y - 0.85 && world.canSee(e, { x, y, z })) {
+    if (
+      y > e.y - 0.85 &&
+      world.canSee(e, { x, y, z }) &&
+      (!e.boss || world.roomToTurn(x, y, z))
+    ) {
       e.x = x
       e.z = z
       e.y = y
@@ -951,13 +1018,64 @@ function approach(e, d, dt) {
     }
   }
 }
+function focusOn(e) {
+  p.lock = e
+  p.manualCamera = 0
+}
+function lockToggle() {
+  p.choseCamera = true
+  const target = p.lock ? null : closest(28)
+  focusOn(target)
+  if (!target) feedback('Free camera')
+}
+function tryDodge() {
+  const forward = +keys.has('KeyW') - keys.has('KeyS'),
+    right = +keys.has('KeyD') - keys.has('KeyA')
+  if (sidestep(s, p, forward, right)) {
+    play('galena_dodge1')
+  } else if (p.dodge < 0.15) p.dodgeBuffer = 0.16
+}
+function track(dt) {
+  if (!p.lock) return
+  const target = p.lock
+  if (target.hp <= 0 || dist(target) > 31) {
+    focusOn(null)
+    return
+  }
+  if (
+    keys.has('ArrowLeft') ||
+    keys.has('ArrowRight') ||
+    keys.has('ArrowUp') ||
+    keys.has('ArrowDown')
+  )
+    p.manualCamera = 1.35
+  p.manualCamera -= dt
+  if (p.aim || p.manualCamera > 0 || p.dash > 0) return
+  // Return smoothly to the arena after manual aim, including steep pitches.
+  const height = Math.atan2(s.y - target.y, Math.max(6, dist(target)))
+  s.pitch += (height + 0.025 - s.pitch) * (1 - Math.exp(-dt * 3.4))
+  const heading = Math.atan2(target.x - s.x, target.z - s.z)
+  const d = heading - s.yaw
+  const turn = Math.atan2(Math.sin(d), Math.cos(d))
+  s.yaw += Math.max(-dt * 5, Math.min(dt * 5, turn * (1 - Math.exp(-dt * 7))))
+}
+function windUp(e, follow = false) {
+  planAttack(s, e, follow, world.floor)
+  if (e.boss) play('briNote1_1', follow ? 1.54 : s.isle === 3 ? 0.67 : 1.04)
+}
+
 function fight(dt) {
   if (p.impact > 0) {
     p.impact -= dt
     if (p.impact <= 0) swing()
   }
-  if (p.queued && p.attack <= 0) attack(false)
+  if (p.queued && p.attack <= 0 && p.dash <= 0) {
+    const shot = p.queued === 'shot'
+    p.queued = false
+    attack(shot)
+  }
   for (const e of s.foes) {
+    if (!e.moving) e.speed = 0
     e.moving = false
     e.flash = Math.max(0, (e.flash || 0) - dt)
     e.resist = Math.max(0, (e.resist || 0) - dt)
@@ -983,36 +1101,49 @@ function fight(dt) {
     }
     const d = dist(e)
     if (!e.engaged && (d > (e.boss ? 25 : 14) || !world.canSee(s, e))) continue
+    if (e.boss && !p.metBoss) {
+      p.metBoss = true
+      if (!p.choseCamera && d < 28) focusOn(e)
+    }
     e.engaged = true
     if (e.boss && !e.enraged && e.hp <= e.max * 0.5) {
       e.enraged = true
+      e.next = false
+      e.release = null
+      e.recover = 0
       e.target = null
       e.wait = 1.32
       e.roar = 1.2
       e.resist = 1.35
       world.ripple(e, s.isle === 3 ? colors[1] : colors[2], 8, 1.15)
       play('boss_meteorboom', 0.73)
-      feedback('Phase II · Paired strikes')
     }
     e.wait -= dt
     if (e.roar > 0) {
       e.roar -= dt
       continue
     }
+    if (e.next && e.recover <= 0) {
+      e.next = false
+      if (d < 22 && world.canSee(s, e)) windUp(e, true)
+      else e.wait = 0.6
+      continue
+    }
     if (e.target) {
+      if (e.wait <= perfectWindow && !e.target.cued && danger(e.target, s)) {
+        e.target.cued = true
+        play('briNote4_1', 1.45)
+      }
       if (e.wait > 0) continue
       const a = e.target
       const result = resolveAttack(s, p, e)
       if (e.boss) {
         play('boss_meteorboom', s.isle === 3 ? 0.92 : 1.33)
-        for (const pos of impacts(a))
-          world.ripple(pos, colors[s.isle === 3 ? 1 : 2], pos.r * 1.35)
-        if (a.follow) planAttack(s, e, true)
+        p.kick = dist(a) < 9 ? 0.18 : 0
       }
       if (result === 'evade' || result === 'guard') {
-        feedback(
-          (result === 'guard' ? 'Guard' : 'Perfect dodge') + ' · Counter ready',
-        )
+        feedback(result === 'guard' ? 'Guard' : 'Perfect dodge')
+        p.pauseHit = 0.045
         play('briNote4_1')
       }
       if (result === 'hit') {
@@ -1034,7 +1165,7 @@ function fight(dt) {
       (d < 2.1 || (e.boss && d < 19)) &&
       world.canSee(s, e)
     ) {
-      planAttack(s, e)
+      windUp(e)
     } else if (e.recover <= 0 && (e.boss || d > 1.35)) approach(e, d, dt)
   }
 }
@@ -1049,6 +1180,11 @@ window.onpointerdown = (e) => {
       return
     }
   }
+  if (e.button === 1) {
+    e.preventDefault()
+    lockToggle()
+    return
+  }
   if (e.button === 2) p.aim = true
   if (e.button === 0) attack(p.aim)
 }
@@ -1060,6 +1196,7 @@ window.onpointerup = (e) => {
 }
 window.onmousemove = (e) => {
   if (playing() && (document.pointerLockElement || p.aim)) {
+    if (Math.abs(e.movementX) + Math.abs(e.movementY) > 1) p.manualCamera = 1.2
     s.yaw -= e.movementX * 0.003
     s.pitch = Math.max(-0.45, Math.min(1.05, s.pitch + e.movementY * 0.0025))
   }
@@ -1079,9 +1216,14 @@ window.onkeydown = (e) => {
   if (k === 'Tab' && s) e.preventDefault()
   if (e.repeat) return
   if (dialog) {
+    if (dialog === 'loading') {
+      e.preventDefault()
+      return
+    }
     if (k === 'Escape' && !['loading', 'death', 'win'].includes(dialog))
       act('back')
     else if (k === 'KeyI' && dialog === 'journal') hide()
+    else if (k === 'KeyX' && dialog === 'journal') cycleMineral()
     else if (k === 'Enter' && dialog === 'death') act('continue')
     return
   }
@@ -1118,36 +1260,21 @@ window.onkeydown = (e) => {
   }
   if (k === 'KeyI') journal()
   if (k === 'KeyQ') heal()
+  if (k === 'KeyL') lockToggle()
   if (k === 'KeyF') attack(true)
   if (k === 'Tab') wheel()
   if (k === 'Space') {
     e.preventDefault()
     p.jumpBuffer = 0.14
   }
-  if ((k === 'ControlLeft' || k === 'KeyV') && p.dodge <= 0) {
-    p.dashFrom = { x: s.x, y: s.y, z: s.z }
-    p.impact = 0
-    p.attack = 0
-    p.queued = false
-    const forward = +keys.has('KeyW') - keys.has('KeyS'),
-      right = +keys.has('KeyD') - keys.has('KeyA')
-    p.dashHeading = s.yaw - Math.atan2(right, forward)
-    p.dash = 0.19
-    p.inv = 0.35
-    p.dodge = 1.1
-    play('galena_dodge1')
-  }
-  if (k === 'KeyX') {
-    const options = available(s)
-    if (options.length === 1) toast('Step on a switch to awaken a mineral')
-    else
-      changeMineral(options[(options.indexOf(s.mineral) + 1) % options.length])
-  }
+  if (k === 'ControlLeft' || k === 'KeyV') tryDodge()
+  if (k === 'KeyX') cycleMineral()
   if (k === 'KeyR') reload()
   if (k === 'KeyC') usePower()
   if (k.startsWith('Digit') && +k.at(-1) > 0 && +k.at(-1) <= s.powers)
     equip(+k.at(-1) - 1)
 }
+const striking = (e) => e.hp > 0 && (e.target || e.next || e.roar > 0)
 function move(dt) {
   if (p.ritual) {
     const r = p.ritual
@@ -1160,12 +1287,13 @@ function move(dt) {
   }
   updateBoard(dt)
   if (p.board?.open) return
-  voice(p, dt)
+  if (!s.foes.some(striking)) voice(p, dt)
   if (p.knock > 0) {
     p.knock -= dt
     if (p.knock <= 0) play('briNote4_1')
   }
   const held = (k) => +keys.has(k)
+  const prevDash = p.dash
   for (const k of [
     'hurt',
     'landing',
@@ -1176,6 +1304,8 @@ function move(dt) {
     'channel',
     'attack',
     'dash',
+    'evade',
+    'dodgeBuffer',
     'dodge',
     'inv',
     'tuning',
@@ -1184,6 +1314,9 @@ function move(dt) {
     'jumpBuffer',
   ])
     p[k] -= dt
+  if (p.dodgeBuffer > 0 && p.dodge <= 0) tryDodge()
+  if (p.kick > 0) p.kick -= dt
+  track(dt)
   p.focus = p.aim ? Math.min(0.6, p.focus + dt) : 0
   p.grace = p.air ? p.grace - dt : 0.11
   if (p.grace > 0 && p.jumpBuffer > 0) {
@@ -1211,6 +1344,8 @@ function move(dt) {
   const heading = p.walk ? Math.atan2(dx, dz) : s.yaw
   if (p.dash > 0) p.angle = p.dashHeading
   else if (p.aim) p.angle = s.yaw
+  else if (p.lock && p.attack <= 0)
+    p.angle = Math.atan2(p.lock.x - s.x, p.lock.z - s.z)
   else if (p.walk && p.attack <= 0) p.angle = heading
   const wasAir = p.air
   world.platform(s, dt, p)
@@ -1221,21 +1356,26 @@ function move(dt) {
     p.driftX *= damping
     p.driftZ *= damping
   }
-  const travel =
-    (p.dash > 0
-      ? 16
-      : p.walk
-        ? p.aim || p.attack > 0
-          ? 2.5
-          : p.run
-            ? 7
-            : 4.7
-        : 0) * dt
+  const dodging = prevDash > 0 || p.dash > 0
+  const travel = dodging
+    ? dashDistance *
+      (dashProgress(p.dash) - dashProgress(prevDash > 0 ? prevDash : p.dash))
+    : p.walk
+      ? (p.aim || p.attack > 0 ? 2.5 : p.run ? 7 : 4.7) * dt
+      : 0
+  const forwardStep = (t) => clamp01(t) ** 2 * (3 - 2 * clamp01(t))
+  const lunge =
+    p.stepIn && p.impact > 0 && !p.air && !dodging
+      ? p.stepIn *
+        (forwardStep(p.impact / p.contact) -
+          forwardStep((p.impact - dt) / p.contact))
+      : 0
+  const bearing = dodging ? p.dashHeading : heading
   world.movePlayer(
     s,
     p,
-    Math.sin(p.dash > 0 ? p.dashHeading : heading) * travel + drift * p.driftX,
-    Math.cos(p.dash > 0 ? p.dashHeading : heading) * travel + drift * p.driftZ,
+    Math.sin(bearing) * travel + drift * p.driftX + lunge * Math.sin(p.angle),
+    Math.cos(bearing) * travel + drift * p.driftZ + lunge * Math.cos(p.angle),
     dt,
   )
   if (wasAir && !p.air) p.landing = 0.19
@@ -1271,7 +1411,8 @@ function move(dt) {
         toast(
           (ready(s) ? 'Portal open · ' : '') +
             minerals[i + 1].name +
-            ' unlocked · X to change',
+            ' equipped · ' +
+            minerals[i + 1].perk,
         )
       } else {
         if (s.isle === 2) narrate(s, p, 'bell')
@@ -1282,6 +1423,7 @@ function move(dt) {
   })
   updateShots(dt)
   fight(dt)
+  if (p.lock?.hp <= 0) focusOn(null)
 }
 function set(selector, html) {
   let el = $(selector)
@@ -1315,25 +1457,18 @@ function hud() {
   }
   set(
     '#voice',
-    p.caption
+    p.caption && !s.foes.some(striking)
       ? '<strong>' + p.caption.speaker + '</strong>' + p.caption.text
       : '',
   )
   const a = near()
   const warning = s.foes
-    .filter(
-      (e) =>
-        e.hp > 0 &&
-        e.target &&
-        impacts(e.target).some((zone) => dist(zone) < zone.r + 0.12),
-    )
+    .filter((e) => e.hp > 0 && e.target && danger(e.target, s))
     .sort((a, b) => a.wait - b.wait)[0]
   set(
     '#hint',
     warning
-      ? warning.wait < 0.32
-        ? 'Dodge now'
-        : '<kbd>V</kbd> Dodge'
+      ? ''
       : a
         ? '<kbd>E</kbd> ' + a[0]
         : p.aim
@@ -1366,9 +1501,11 @@ function hud() {
       (available(s).length > 1
         ? '<div class="mineral" style="color:' +
           tint(s) +
-          '">◆ ' +
+          '"><kbd>X</kbd> Cycle mineral · ' +
           minerals[s.mineral].name +
-          ' · X</div>'
+          '<span>' +
+          minerals[s.mineral].perk +
+          '</span></div>'
         : '') +
       (s.companion
         ? '<div class="ammo" style="--ore:' +
@@ -1401,8 +1538,11 @@ function hud() {
       btn('journal', '<kbd>I</kbd> Inventory') +
       btn('pause', '<kbd>Esc</kbd> Pause'),
   )
-  $('#hotbar').hidden = p.aim || !!warning
   const b = s.foes.find((e) => e.boss && e.engaged && e.hp > 0)
+  const nearby = s.foes.find((e) => e.hp > 0 && e.engaged && dist(e) < 15)
+  const activeFoe = warning || b || p.lock || nearby
+  $('main').classList.toggle('duel', !!activeFoe)
+  $('#hotbar').hidden = p.aim || !!activeFoe
   set(
     '#boss',
     b
@@ -1411,17 +1551,53 @@ function hud() {
           '</h3><div class="bar"><b style="width:' +
           (100 * b.hp) / b.max +
           '%"></b></div><small>' +
-          (b.roar > 0
-            ? 'Unbound'
-            : b.stun > 0
-              ? 'Staggered'
-              : b.target
-                ? attacks[b.target.kind]
-                : b.enraged
-                  ? 'Phase II'
-                  : 'Phase I') +
+          (b.enraged ? 'Phase II' : 'Phase I') +
           (b.resist > 0 ? ' · Fortified' : '') +
           '</small>'
+      : '',
+  )
+  const cue = $('#cue')
+  const attack = activeFoe?.target
+  let text = '',
+    mode = '',
+    charge = 0
+  if (activeFoe?.roar > 0) text = 'Paired strikes'
+  else if (attack) {
+    charge = 1 - activeFoe.wait / attack.duration
+    const label =
+      attacks[attack.kind] +
+      (attack.second ? ' · 2/2' : attack.follow ? ' · 1/2' : '')
+    const guarding = warning && p.shield > warning.wait
+    const ready = !!warning && warning.wait <= perfectWindow && p.dodge <= 0.15
+    mode = guarding ? 'clear' : ready ? 'evade' : warning ? 'danger' : 'clear'
+    text =
+      label +
+      '<small>' +
+      (guarding
+        ? 'Guard active'
+        : warning
+          ? ready
+            ? '<kbd>V</kbd> Dodge now'
+            : attack.half
+              ? 'Leave the lane'
+              : 'Move clear'
+          : 'Clear') +
+      '</small>'
+  } else if (activeFoe?.next) text = 'Second strike'
+  else if (activeFoe && isOpen(activeFoe)) {
+    mode = 'open'
+    text = activeFoe.stun > 0 ? 'Staggered · Strike' : 'Opening · Strike'
+  } else if (p.counter > 0) {
+    mode = 'open'
+    text = 'Counter ready'
+  }
+  cue.className = mode
+  cue.style.setProperty('--charge', charge)
+  set('#cue', text)
+  set(
+    '#focus',
+    activeFoe
+      ? '<kbd>L</kbd> ' + (p.lock ? 'Release lock' : 'Lock target')
       : '',
   )
 }
@@ -1430,10 +1606,15 @@ function tick(now) {
   const dt = Math.min(0.05, (now - previous) / 1000)
   previous = now
   if (active()) {
-    clock += dt
-    move(dt)
+    // Briefly hold a connected strike, never stall input or the render loop.
+    const hold = Math.min(p.pauseHit, dt)
+    p.pauseHit -= hold
+    const elapsed = dt - hold * 0.8
+    clock += elapsed
+    const steps = Math.max(1, Math.ceil(elapsed * 90))
+    for (let i = 0; i < steps && active(); i++) move(elapsed / steps)
     if (active()) {
-      world.draw(s, dt, clock, p)
+      world.draw(s, elapsed, clock, p)
       hud()
     }
   }

@@ -33,10 +33,17 @@ const server = await createServer({
  let state=arrive(1)
  for(let n=2;n<=i;n++)state=arrive(n,state)
  state.companion=i>1
+ if(i===1)state.y=51.43 // height from a pre-arcade checkpoint
+ if(i===3)state.foes[0].target={kind:'slam',x:1,y:54,z:2,r:3}
  await start(state)
  const l=levels[i-1]
  const surfaces=[...Object.values(l.portals),...l.plates].map(([x,y,z])=>[x,y,z,world.floor(x,y,z)])
  const begin=[s.x,s.y,s.z]
+ if(i===1&&s.y<52.1)throw Error('Restored inside road')
+ if(i===3&&s.foes[0].target)throw Error('Old attack resumed without timing')
+ for(const e of s.foes){
+   if(Math.abs(world.floor(e.x,e.y,e.z)-e.y)>.05)throw Error('Floating '+e.name)
+ }
  if(i===4)window.directions()
  
  keys.add('KeyW')
@@ -212,16 +219,29 @@ const server = await createServer({
    render()
    attack(true)
    step(20)
+   verify(p.lock===e,'No automatic warden lock')
+   const toggle=()=>window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyL'}))
+   toggle()
+   step(2)
+   verify(!p.lock,'Camera did not stay released')
+   toggle()
+   verify(p.lock===e,'Lock key did not select a visible warden')
    verify(e.hp<e.max,'Projectile missed '+[e.hp,s.ammo,p.shots.length])
    duelUntil(e,()=>e.enraged&&e.target?.follow&&e.wait<.7)
    verify(e.hp>0&&e.hp<e.max*.5,'Phase trigger')
+   // The duel advances without rendering. Give the camera and pose the same
+   // elapsed blend time as live play before inspecting the warning.
+   world.draw(s,.48,clock,p)
    render()
+   verify(document.querySelector('#cue').textContent.includes('1/2'),'Unmarked paired attack')
+   verify(!document.querySelector('#voice').textContent,'Dialogue obscures warning')
  }
  window.cleanse=()=>{
    const e=s.foes[0]
    stopAtWarning=false
    duelUntil(e,()=>e.hp===0)
    step(60)
+   verify(!p.lock,'Defeated warden retained camera lock')
    const [x,y,z]=levels[s.isle-1].props.find(a=>/^(air|fire)_hub/.test(a.name)).p
    place(x+11.2,world.floor(x+11.2,y+2,z),z,-Math.PI/2)
    step(3)
@@ -241,11 +261,24 @@ const server = await createServer({
  window.interactions=async()=>{
  await start(arrive(1))
  const visit=([x,y,z])=>{Object.assign(s,{x,y,z});move(.02)}
+ const tap=(code)=>{ window.dispatchEvent(new KeyboardEvent('keydown',{code}));window.dispatchEvent(new KeyboardEvent('keyup',{code})) }
+ tap('KeyX')
+ verify(s.mineral===0&&document.querySelector('#toast').textContent.includes('Isle 1 switch'),'Missing mineral unlock hint')
  visit(agathe)
  if(!s.companion)throw Error('Missing Agathe')
  for(const pos of levels[0].plates)visit(pos)
  if(!ready(s))throw Error('Switches inactive')
  verify(available(s).length===4&&s.mineral===3,'Mineral progression')
+ const spell=s.spell
+ tap('KeyX')
+ verify(s.mineral===0,'Cycle back to Prism')
+ tap('KeyI')
+ tap('KeyX')
+ verify(s.mineral===1&&document.querySelector('.minerals [aria-pressed=true]').textContent.includes('Garnet'),'Inventory mineral selection')
+ tap('KeyI')
+ tap('KeyX')
+ hud()
+ verify(s.mineral===2&&s.spell===spell&&document.querySelector('.mineral').textContent.includes('+20 HP'),'Passive bonus HUD and independent spell')
  visit(levels[0].portals[2]);interact()
  }
  `
@@ -262,7 +295,10 @@ const browser = await chromium.launch({
     : ['--enable-unsafe-swiftshader'],
 })
 try {
-  checkCombat(await server.ssrLoadModule('/src/combat.js'))
+  checkCombat(
+    await server.ssrLoadModule('/src/combat.js'),
+    await server.ssrLoadModule('/src/motion.js'),
+  )
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } })
   const errors = []
   const images = new Set()
@@ -283,7 +319,12 @@ try {
     )
   await page.goto(server.resolvedUrls.local[0])
   await page.waitForSelector('nav button')
-  await page.click('[data-act=new]')
+  await page.evaluate(() => {
+    const start = document.querySelector('[data-act=new]')
+    start.click()
+    start.click()
+  })
+  await page.keyboard.press('Enter')
   await page.waitForSelector('main', { timeout: 30000 })
   const dimensions = await page
     .locator('canvas')

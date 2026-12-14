@@ -280,7 +280,20 @@ export async function landscape(root, island, i) {
   const painted = new Int16Array(
     await (await fetch('/grass' + i + '.bin')).arrayBuffer(),
   )
-  const anchors = undergrowth(island, i, painted)
+  let anchors = undergrowth(island, i, painted)
+  // Thin the painted grass at the head of the path, including the camera side.
+  if (i === 1) {
+    let end = 0
+    for (let k = 0; k < anchors.length; k += 3) {
+      const x = anchors[k] * 0.01,
+        z = anchors[k + 2] * 0.01
+      if (x > 17 && Math.abs(z - 2.6 - (x - 23.5) * 0.84) < 2.06) continue
+      anchors[end++] = anchors[k]
+      anchors[end++] = anchors[k + 1]
+      anchors[end++] = anchors[k + 2]
+    }
+    anchors = anchors.subarray(0, end)
+  }
   paintDensity(anchors)
   groundTint.value.set(palette[i - 1]).lerp(new T.Color(0xffffff), 0.38)
   const wind = { value: 0 }
